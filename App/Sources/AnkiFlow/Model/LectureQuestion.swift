@@ -48,8 +48,8 @@ struct LectureQuestion: Identifiable, Equatable {
     }
 }
 
-/// Reading and writing the question list, which lives in the lecture's Notes.md
-/// under the topics.
+/// Reading and writing the question list, which lives at the top of the
+/// lecture's Notes.md, above whatever prose you have written there.
 ///
 /// Ordinary GitHub task-list checkboxes, so the file renders real tick boxes in
 /// VS Code and on GitHub and can be ticked there. The answer is a blockquote

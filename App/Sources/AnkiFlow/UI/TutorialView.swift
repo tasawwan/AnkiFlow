@@ -26,8 +26,8 @@ struct TutorialView: View {
                     Subfolders become deck levels in Anki, so the tree you already have is the \
                     deck structure you'll get.
 
-                    2. Click a lecture in the sidebar. The PDF fills the middle; questions go on \
-                    the right.
+                    2. Click a lecture in the sidebar. The PDF fills the middle; your cards go \
+                    on the right, and your notes sit under the lecture list on the left.
 
                     3. Press ⌘N. A question appears, already holding the page you're looking at.
                     """)
@@ -187,8 +187,8 @@ struct TutorialView: View {
                     Cards are for details. Notes are for the shape of the thing — what the \
                     lecture was actually about, the bit that finally made sense.
 
-                    The notes pane is at the bottom of the right panel; ⌘4 hides and shows it, \
-                    and the divider drags. It is an ordinary rich text editor: bold (⌘B), \
+                    The notes pane is at the foot of the sidebar, under your lectures; ⌘4 hides \
+                    and shows it, and the divider between them drags. It is an ordinary rich text editor: bold (⌘B), \
                     italic (⌘I), underline (⌘U), strikethrough (⇧⌘X), a link (⌘K), headings and \
                     bullets. Those keys mean that only while you are typing in a note; ⌘Z \
                     undoes there, the same as everywhere else. Press a button with nothing \
@@ -261,6 +261,14 @@ struct TutorialView: View {
 
                     If you'd rather have a file: in Anki's import dialog leave "Update notes" on \
                     *If newer* and tick *Merge notetypes*. The export window reminds you.
+
+                    **Clean slides.** Tick "Clean slides" in the export window and the slide \
+                    images come out as the lecture shipped them: no ink, highlighter, text boxes, \
+                    shapes or slide tags. Occlusion masks are still painted on — a mask is the \
+                    card's question, not a mark on the slide. Your PDF isn't touched, and the box \
+                    goes back off next time you open the window. It is a different picture, so the \
+                    notes citing those slides count as changed and get rewritten; your review \
+                    history survives that like any other change.
                     """)
 
                     section("Two things Anki won't do", """

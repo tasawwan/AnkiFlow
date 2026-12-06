@@ -10,7 +10,6 @@ struct SettingsView: View {
             TagSettings().pane().tabItem { Label("Tags", systemImage: "tag") }
             PageTagSettings().pane().tabItem { Label("Slide Tags", systemImage: "flag") }
             PromptSettings().pane().tabItem { Label("Prompts", systemImage: "text.cursor") }
-            TopicTypeSettings().pane().tabItem { Label("Topics", systemImage: "list.bullet") }
             RenderingSettings().pane().tabItem { Label("Rendering", systemImage: "photo") }
             ExportSettings().pane().tabItem { Label("Export", systemImage: "square.and.arrow.up") }
             KeyboardSettings().pane().tabItem { Label("Keyboard", systemImage: "keyboard") }
@@ -71,85 +70,6 @@ struct AppearanceSettings: View {
 
 // MARK: - Tags
 
-/// Which tags get a permanent checkbox in the question panel.
-/// The sections of the topics panel.
-struct TopicTypeSettings: View {
-    @EnvironmentObject var state: AppState
-    @State private var newType = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Each type is a section in the topics panel. Turning one off stops you filing anything new under it — topics already there stay in their notes files, and their section keeps showing, marked off, until you move or delete them.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            List {
-                ForEach(state.topicTypes) { type in
-                    HStack(spacing: 10) {
-                        Toggle("", isOn: Binding(
-                            get: { type.enabled },
-                            set: { state.setTopicType(type, enabled: $0) }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-
-                        Text(type.name)
-                            .font(.system(size: 13))
-                            .foregroundStyle(type.enabled ? .primary : .secondary)
-
-                        if type.isBuiltIn {
-                            Text("Default")
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .overlay(RoundedRectangle(cornerRadius: 3)
-                                    .stroke(.secondary.opacity(0.35), lineWidth: 1))
-                        }
-
-                        Spacer(minLength: 0)
-
-                        if !type.isBuiltIn {
-                            Button {
-                                state.removeTopicType(type)
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 9, weight: .semibold))
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .help("Remove this type. Topics already under it keep their section until you move them.")
-                        }
-                    }
-                    .padding(.vertical, 1)
-                }
-                .onMove { state.moveTopicTypes(from: $0, to: $1) }
-            }
-            .listStyle(.inset)
-            .frame(minHeight: 150)
-
-            HStack(spacing: 8) {
-                TextField("Add a type — “Pharm”, “Sketchy”…", text: $newType)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(commit)
-                Button("Add", action: commit)
-                    .disabled(TopicType.tidy(newType).isEmpty)
-            }
-
-            Text("Drag to reorder — the panel follows this order. Defaults can be switched off but not removed.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func commit() {
-        state.addTopicType(newType)
-        newType = ""
-    }
-}
 
 struct TagSettings: View {
     @EnvironmentObject var state: AppState

@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// The notes editor at the foot of the right-hand panel.
+/// The notes editor at the foot of the sidebar, under the lecture tree.
 ///
 /// A real `NSTextView` rather than SwiftUI's `TextEditor`, because the whole
 /// point is formatting: SwiftUI has no way to bold a selection, change its
@@ -26,11 +26,10 @@ struct NotesPane: View {
     @AppStorage("notesTextSize") private var textSize: Double = 17
 
     var body: some View {
-        // The note is a card, like the questions above it -- same surface, same
-        // border, same radius. It was the only thing in this panel that wasn't,
-        // which is what made the pane read as chrome stuck to the bottom rather
-        // than as one more object in the list. It fills whatever height the
-        // divider gives it.
+        // The note is a card: same surface, same border, same radius as the
+        // question rows across the window. Without that it read as chrome stuck
+        // to the bottom of the sidebar rather than as one more object you work
+        // in. It fills whatever height the divider gives it.
         VStack(alignment: .leading, spacing: 7) {
             header
             VStack(spacing: 0) {
@@ -117,35 +116,45 @@ struct NotesPane: View {
     /// has.
     @ViewBuilder
     private var toolbar: some View {
-        HStack(spacing: 4) {
-            Group {
-                formatButton(.bold, "bold")
-                formatButton(.italic, "italic")
-                formatButton(.underline, "underline")
-                formatButton(.strikethrough, "strikethrough")
-                divider
-            }
-            Group {
-                headingMenu
-                command("list.bullet", "Bullet list", .bulletList)
-                divider
-                command("link", "Add a link (⌘K)") { showingLinkSheet = true; linkText = "https://" }
-                command("chevron.up.chevron.down",
-                        "Fold or unfold every section (⌥⌘← and ⌥⌘→)") {
-                    NotesFocus.shared.view?.toggleAllFolds()
+        // Sideways-scrolling, because the pane is in the sidebar now and the
+        // sidebar can be dragged narrower than twelve buttons. An HStack keeps
+        // its buttons at full size and lets the last of them hang out past the
+        // card's edge; this way a narrow sidebar costs you a flick of the
+        // trackpad rather than the text-size controls.
+        ScrollView(.horizontal) {
+            HStack(spacing: 4) {
+                Group {
+                    formatButton(.bold, "bold")
+                    formatButton(.italic, "italic")
+                    formatButton(.underline, "underline")
+                    formatButton(.strikethrough, "strikethrough")
+                    divider
+                }
+                Group {
+                    headingMenu
+                    command("list.bullet", "Bullet list", .bulletList)
+                    divider
+                    command("link", "Add a link (⌘K)") { showingLinkSheet = true; linkText = "https://" }
+                    command("chevron.up.chevron.down",
+                            "Fold or unfold every section (⌥⌘← and ⌥⌘→)") {
+                        NotesFocus.shared.view?.toggleAllFolds()
+                    }
+                }
+                // Display only. Markdown cannot record a point size, so this
+                // changes how the notes are drawn and never what is saved --
+                // which is why it sits behind a divider rather than among the
+                // formatting buttons.
+                Group {
+                    divider
+                    button("textformat.size.smaller", "Smaller text", on: false) { resize(by: -1) }
+                        .disabled(textSize <= Double(RichTextMarkdown.sizeRange.lowerBound))
+                    button("textformat.size.larger", "Bigger text", on: false) { resize(by: 1) }
+                        .disabled(textSize >= Double(RichTextMarkdown.sizeRange.upperBound))
                 }
             }
-            Spacer(minLength: 0)
-            // Display only. Markdown cannot record a point size, so this changes
-            // how the notes are drawn and never what is saved -- which is why it
-            // sits apart from the formatting buttons rather than among them.
-            Group {
-                button("textformat.size.smaller", "Smaller text", on: false) { resize(by: -1) }
-                    .disabled(textSize <= Double(RichTextMarkdown.sizeRange.lowerBound))
-                button("textformat.size.larger", "Bigger text", on: false) { resize(by: 1) }
-                    .disabled(textSize >= Double(RichTextMarkdown.sizeRange.upperBound))
-            }
+            .padding(.trailing, 2)
         }
+        .scrollIndicators(.hidden)
     }
 
     /// Re-rendered from the Markdown rather than by scaling the fonts already in

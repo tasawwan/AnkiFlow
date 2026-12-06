@@ -18,16 +18,11 @@ final class LectureNotes: ObservableObject {
 
     /// The note as the editor holds it. Set by the editor, read by the renderer.
     ///
-    /// The prose only. The topic list shares this file but is never part of
+    /// The prose only. The question list shares this file but is never part of
     /// this text: it is split off on the way in and written back on the way
     /// out, so the editor shows you what you wrote and nothing else.
     @Published var text: NSAttributedString
-    /// What this lecture is trying to teach you, and how well you know each of
-    /// them. Held here rather than in the question sidecar because it belongs
-    /// with the notes and is meant to be read in the Markdown file itself.
-    @Published private(set) var topics: [Topic] = []
-    /// The questions the lecture left you with. Same file, second block, under
-    /// the topics.
+    /// The questions the lecture left you with. Same file, its own block.
     @Published private(set) var questions: [LectureQuestion] = []
     @Published private(set) var lastSavedAt: Date?
     @Published private(set) var loadError: String?
@@ -110,6 +105,10 @@ final class LectureNotes: ObservableObject {
         }
         self.lastWritten = markdown
         var parts = Self.pull(from: markdown)
+        // A topic block from an earlier version arrives with its fence already
+        // stripped (see `unfenced`). Saved once, so the file stops carrying a
+        // format nothing reads any more.
+        if markdown.contains(Self.topicsFence) { needsMigrationSave = true }
         // Questions written in the old pane become part of the notes.
         //
         // The pane is gone, and a block nothing shows is work you cannot get
@@ -121,7 +120,6 @@ final class LectureNotes: ObservableObject {
             parts.questions = []
             needsMigrationSave = true
         }
-        self.topics = parts.topics
         self.questions = parts.questions
         // Deliberately not saved. The title appears in the pane the moment the
         // lecture opens, but it reaches the file only when you write something
@@ -198,7 +196,6 @@ final class LectureNotes: ObservableObject {
             // words are gone and you should know it was the deletion that did
             // it.
             lastWritten = ""
-            topics = []
             questions = []
             text = RichTextMarkdown.attributedString(from: Self.titled("", with: title),
                                                      textColour: textColour)
@@ -215,7 +212,6 @@ final class LectureNotes: ObservableObject {
             parts.body = Self.fold(questions: parts.questions, into: parts.body)
             parts.questions = []
         }
-        topics = parts.topics
         questions = parts.questions
         text = RichTextMarkdown.attributedString(from: Self.titled(parts.body, with: title),
                                                  textColour: textColour)
@@ -231,8 +227,7 @@ final class LectureNotes: ObservableObject {
     /// Put both lists back to a remembered state. Used by undo, which owns the
     /// history rather than this object -- an edit made from the library scope
     /// happens while this lecture is not even open.
-    func replaceLists(topics: [Topic], questions: [LectureQuestion]) {
-        self.topics = topics
+    func replaceLists(questions: [LectureQuestion]) {
         self.questions = questions
         scheduleSave()
     }
@@ -310,104 +305,59 @@ final class LectureNotes: ObservableObject {
     /// The Markdown as it stands, for the reading pane.
     var markdown: String { assemble(RichTextMarkdown.markdown(from: text)) }
 
-    /// The two blocks compose: topics first, then questions, then the prose.
-    /// `join` with an empty list returns its body untouched, so a file with no
-    /// topics and no questions is just the notes.
+    /// The question block first, then the prose. `join` with an empty list
+    /// returns its body untouched, so a file with no questions is just notes.
     private func assemble(_ body: String) -> String {
-        TopicBlock.join(topics: topics,
-                        body: QuestionBlock.join(questions: questions, body: body))
+        QuestionBlock.join(questions: questions, body: body)
     }
 
     private static func pull(from markdown: String)
-        -> (topics: [Topic], questions: [LectureQuestion], body: String) {
-        let first = TopicBlock.split(markdown)
-        let second = QuestionBlock.split(first.body)
-        return (first.topics, second.questions, second.body)
+        -> (questions: [LectureQuestion], body: String) {
+        let split = QuestionBlock.split(markdown)
+        return (split.questions, Self.unfenced(split.body))
     }
 
-    // MARK: - Topics
+    nonisolated static let topicsFence = "<!-- ankiflow:topics -->"
+    nonisolated private static let topicsFenceEnd = "<!-- /ankiflow:topics -->"
 
-    /// A topic list typed by hand is in whatever shape it was typed: lines with
-    /// no rating, in no order. Showing it tidied on screen while leaving the file
-    /// ragged would defeat the reason the list lives in the Markdown at all, so
-    /// the file is put back into canonical form -- everything rated, sorted
-    /// weakest-first, then alphabetically within a rung.
+    /// Drops the fence an earlier version wrapped its topic list in.
+    ///
+    /// The list itself is left exactly as it was: a heading and some bullets,
+    /// which is what it always looked like in the file and is ordinary Markdown
+    /// now that nothing parses it. Only the two HTML comment lines go -- they
+    /// are invisible wherever Markdown is rendered, but the notes editor shows
+    /// the file as it is, so they would sit in the middle of your writing as
+    /// two stray lines of angle brackets.
+    nonisolated private static func unfenced(_ body: String) -> String {
+        guard body.contains(topicsFence) || body.contains(topicsFenceEnd) else { return body }
+        let kept = body.components(separatedBy: .newlines).filter { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            return trimmed != topicsFence && trimmed != topicsFenceEnd
+        }
+        return kept.joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+
+    /// A list typed by hand is in whatever shape it was typed. Showing it tidied
+    /// on screen while leaving the file ragged would defeat the reason the list
+    /// lives in the Markdown at all, so the file is put back into canonical form.
     ///
     /// Debounced rather than written on the spot, so a burst of edits in another
-    /// editor settles before this app answers. Only when there are topics: a
-    /// notes file with no block would otherwise be rewritten every time it was
+    /// editor settles before this app answers. Only when there is a list: a
+    /// notes file without one would otherwise be rewritten every time it was
     /// opened, purely to trim its whitespace.
     private func tidyBlocks(against onDisk: String) {
-        let topicsRagged = !topics.isEmpty && !TopicBlock.blockIsCanonical(in: onDisk)
         let questionsRagged = !questions.isEmpty && !QuestionBlock.blockIsCanonical(in: onDisk)
-        guard topicsRagged || questionsRagged else { return }
+        guard questionsRagged else { return }
         scheduleSave(clearingNotice: false)
     }
 
-    /// New topics go on the end rather than into sorted position, and rating one
-    /// does not move it either. The file is written sorted -- that is what the
-    /// sorting is for, being readable in the Markdown -- but a row that jumps
-    /// out from under the cursor between the first and second click of a rating
-    /// makes the panel unusable. The order settles the next time the lecture is
-    /// opened.
-    func addTopic(_ name: String, type: String = TopicType.fallback) {
-        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty,
-              !topics.contains(where: { $0.id == cleaned.lowercased() }) else { return }
-        topics.append(Topic(name: cleaned, comfort: .low, type: type))
-        scheduleSave()
-    }
 
-    /// Moves one topic to another section. Its name and rating come with it --
-    /// this is a re-filing, not a new topic.
-    func moveTopic(_ topic: Topic, to type: String) {
-        guard let index = topics.firstIndex(where: { $0.id == topic.id }),
-              topics[index].type.caseInsensitiveCompare(type) != .orderedSame else { return }
-        topics[index].type = type
-        scheduleSave()
-    }
 
-    /// Empties a section into another. The quick way to clear a type you have
-    /// switched off.
-    func moveTopics(from source: String, to destination: String) {
-        guard source.caseInsensitiveCompare(destination) != .orderedSame else { return }
-        var moved = false
-        for index in topics.indices
-        where topics[index].type.caseInsensitiveCompare(source) == .orderedSame {
-            topics[index].type = destination
-            moved = true
-        }
-        if moved { scheduleSave() }
-    }
 
-    func cycleComfort(of topic: Topic) {
-        guard let index = topics.firstIndex(where: { $0.id == topic.id }) else { return }
-        topics[index].comfort = topics[index].comfort.next
-        scheduleSave()
-    }
 
-    /// Keeps the rating and the row's place. Refuses a name already in the
-    /// list, for the same reason the file parser refuses a duplicate: one topic,
-    /// one row, one rating.
-    @discardableResult
-    func renameTopic(_ topic: Topic, to name: String) -> Bool {
-        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty, cleaned != topic.name,
-              let index = topics.firstIndex(where: { $0.id == topic.id }),
-              !topics.contains(where: { $0.id == cleaned.lowercased() && $0.id != topic.id })
-        else { return false }
-        topics[index].name = cleaned
-        scheduleSave()
-        return true
-    }
 
-    /// Put the list back in order, on demand.
-    ///
-    /// No save: the file is written sorted every time regardless, so this only
-    /// catches the panel up with what is already on disk.
-    func resortTopics() {
-        topics = TopicBlock.sorted(topics)
-    }
 
     // MARK: - Lecture questions
 
@@ -511,9 +461,4 @@ final class LectureNotes: ObservableObject {
         scheduleSave()
     }
 
-    func removeTopic(_ topic: Topic) {
-        guard topics.contains(where: { $0.id == topic.id }) else { return }
-        topics.removeAll { $0.id == topic.id }
-        scheduleSave()
-    }
 }

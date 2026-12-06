@@ -33,16 +33,12 @@ struct QuestionPanel: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let topic = state.topicFilter {
-                topicFilterBanner(topic)
-            } else {
-                typeTabs
-                if !state.filterTags.isEmpty { tagFilterRow }
-                // Once, above the cards -- not inside each of them. It says what
-                // this tab writes, which is a fact about the tab.
-                if let shape = state.templates.template(id: state.panelType.templateId) {
-                    TemplateShape(template: shape)
-                }
+            typeTabs
+            if !state.filterTags.isEmpty { tagFilterRow }
+            // Once, above the cards -- not inside each of them. It says what
+            // this tab writes, which is a fact about the tab.
+            if let shape = state.templates.template(id: state.panelType.templateId) {
+                TemplateShape(template: shape)
             }
         }
         .padding(.horizontal, 16)
@@ -50,39 +46,6 @@ struct QuestionPanel: View {
         .padding(.bottom, 11)
     }
 
-    /// What you clicked, and the way back.
-    ///
-    /// It replaces the tab row rather than sitting under it, because while a
-    /// topic is in hand the tabs are not what the list is showing -- leaving
-    /// them up, with one of them looking selected, would say something untrue
-    /// about what is underneath.
-    private func topicFilterBanner(_ topic: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                .font(.system(size: 12))
-                .foregroundStyle(palette.amber)
-            Text("Cards mentioning")
-                .font(.system(size: 11.5))
-                .foregroundStyle(palette.dim)
-            Text(topic)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(palette.ink)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: 6)
-            Button { state.topicFilter = nil } label: {
-                Text("Show all")
-                    .font(.system(size: 11))
-                    .foregroundStyle(palette.select)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(palette.amber.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7)
-            .stroke(palette.amber.opacity(0.4), lineWidth: 1))
-    }
 
     /// Narrow the list to what you are working on.
     ///

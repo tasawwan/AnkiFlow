@@ -231,8 +231,6 @@ struct AppSettings: Codable, Equatable {
     /// there. Conflicts and deletions are never applied on their own; see
     /// `AppState.pollAnki`.
     var autoSyncFromAnki: Bool = true
-    /// Sections of the topics panel, in the order they are shown.
-    var topicTypes: [TopicType] = TopicType.defaults
     /// Tags offered in the question panel. Order here is the order shown.
     var tags: [TagDefinition] = AppSettings.starterTags
     /// Short labels you can put on a *slide*, beside the flag. Nothing to do
@@ -305,8 +303,6 @@ struct AppSettings: Codable, Equatable {
         // These three were being written to the file and never read back, so
         // every launch quietly restored the defaults over whatever you had set.
         autoSyncFromAnki = try c.decodeIfPresent(Bool.self, forKey: .autoSyncFromAnki) ?? true
-        topicTypes = try c.decodeIfPresent([TopicType].self, forKey: .topicTypes)
-            ?? TopicType.defaults
         pageTags = try c.decodeIfPresent([PageTagDefinition].self, forKey: .pageTags)
             ?? AppSettings.starterPageTags
         questionPrompts = try c.decodeIfPresent([String].self, forKey: .questionPrompts)
@@ -342,7 +338,6 @@ final class SettingsStore: ObservableObject {
         didSet {
             // The file writer reads the order from here rather than being handed
             // it at every call site.
-            TopicType.order = settings.topicTypes.map(\.name)
             save()
         }
     }
@@ -377,16 +372,10 @@ final class SettingsStore: ObservableObject {
             // once is what reaches cards already in Anki; leaving it at 1 would
             // have fixed the screen and left the cards muddy.
             if loaded.renderVersion < 2 { loaded.renderVersion = 2 }
-            // Same for topic types, and for the same reason.
-            let types = Set(loaded.topicTypes.map(\.id))
-            for type in TopicType.defaults where !types.contains(type.id) {
-                loaded.topicTypes.append(type)
-            }
             self.settings = loaded
         } else {
             self.settings = AppSettings()
         }
-        TopicType.order = self.settings.topicTypes.map(\.name)
     }
 
     /// Take over from a library's own `library.json`, once.

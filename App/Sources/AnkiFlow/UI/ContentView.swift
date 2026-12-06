@@ -9,11 +9,14 @@ struct ContentView: View {
     var body: some View {
         HSplitView {
             if state.showSidebar {
-                // Wide enough for the topic panel's header: the label, the
-                // three-way scope control and the re-sort button sit on one
-                // row, and below this they start eating each other.
+                // The notes editor lives down here now, under the lecture
+                // tree, so the sidebar is wider than it was when it held only
+                // rows: a formatting toolbar and a paragraph of prose both need
+                // the room. It can still be dragged narrow -- the toolbar
+                // scrolls sideways rather than spilling -- and dragged much
+                // wider than before, for a lecture you are writing up properly.
                 SidebarView()
-                    .frame(minWidth: 272, idealWidth: 292, maxWidth: 360, maxHeight: .infinity)
+                    .frame(minWidth: 290, idealWidth: 372, maxWidth: 620, maxHeight: .infinity)
             }
 
             VStack(spacing: 0) {
@@ -43,25 +46,19 @@ struct ContentView: View {
             // remembers wherever you drag the dividers.
             .frame(minWidth: 760, idealWidth: 820, maxWidth: .infinity, maxHeight: .infinity)
 
-            // Questions above, notes below, on a divider you can drag. A
-            // VSplitView rather than a fixed height because how much of the
-            // panel notes deserve depends entirely on the lecture.
-            VSplitView {
-                QuestionPanel()
-                    .frame(minHeight: 220, maxHeight: .infinity)
-                if state.showNotes, let notes = state.notes {
-                    NotesPane(notes: notes)
-                        .frame(minHeight: 120, idealHeight: 240, maxHeight: .infinity)
-                }
-            }
-            .frame(minWidth: 380, idealWidth: 418, maxWidth: 660, maxHeight: .infinity)
+            // The cards, and nothing under them. The notes editor used to
+            // share this column on a drag divider; it sits in the sidebar now,
+            // which gives the card list the whole height of the window -- the
+            // thing you actually scroll all day.
+            QuestionPanel()
+                .frame(minWidth: 380, idealWidth: 418, maxWidth: 660, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The three panes stacked on the right need 470pt between them before
-        // anything is squeezed, and the sidebar and the question header each
-        // have a row of controls with a real minimum width. Sized so nothing
-        // has to be dragged open before it can be used.
-        .frame(minWidth: 1420, minHeight: 820)
+        // The sum of the three columns' minimums, plus a little. The sidebar,
+        // the PDF toolbar and the question header each have a row of controls
+        // with a real minimum width; sized so nothing has to be dragged open
+        // before it can be used.
+        .frame(minWidth: 1450, minHeight: 820)
         .background(palette.panel)
         .toolbarBackground(palette.chrome, for: .windowToolbar)
         // The window's own title, not a toolbar item. A `.principal` item is

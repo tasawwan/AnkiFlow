@@ -113,9 +113,17 @@ final class AppState: ObservableObject {
     @Published var anchorPage: Int = 1
     @Published var showSidebar = true
     @Published var showThumbnails = false
-    /// The notes editor at the foot of the right panel. On by default: notes you
-    /// have to go and reveal are notes you do not take.
-    @Published var showNotes = true
+    /// The notes editor, now the lower half of the sidebar.
+    ///
+    /// On by default -- a pane you have to go and reveal is a pane you stop
+    /// using -- and remembered between launches, because turning it off is a
+    /// decision about how you work rather than something to redo every
+    /// morning.
+    @Published var showNotes = UserDefaults.standard.object(forKey: AppState.showNotesKey)
+        as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showNotes, forKey: AppState.showNotesKey) }
+    }
+    private static let showNotesKey = "showNotes"
     /// The open lecture's notes, or nil when no lecture is open.
     @Published private(set) var notes: LectureNotes?
     @Published var showFlaggedPagesOnly = false
@@ -366,8 +374,7 @@ final class AppState: ObservableObject {
         adoptTemplateText()
         // Slide order is settled on open, not as you work: attaching a slide
         // while the caret is in a question would otherwise make that row jump
-        // out from under you, which is the same reason rating a topic does not
-        // reorder the topics list.
+        // out from under you.
         opened.sortQuestionsBySlides()
         // And the deck path comes back off anything an earlier sync filed as a
         // tag. Only this lecture's own, and only when it is open -- a lecture
@@ -378,7 +385,6 @@ final class AppState: ObservableObject {
         if opened.pendingShift != nil { showPageShift = true }
         rememberLecture(url)
         watchLecture(url)
-        topicFilter = nil
         // Clamped, because the remembered page may be past the end of a PDF that
         // has had slides taken out of it since.
         let wanted = rememberedPage(for: url) ?? 1
@@ -448,96 +454,13 @@ final class AppState: ObservableObject {
 
     var visibleQuestions: [Question] {
         let all = document?.questions ?? []
-        // A topic in hand ignores the tabs. You clicked a disease to see what
-        // you have written about it, and making you find the tab each card
-        // happens to live in would be answering a different question.
-        //
-        // The matching set is worked out once, when you click, rather than on
-        // every redraw: it reads the text layer of every cited slide, which is
-        // not something to do per keystroke.
-        if topicFilter != nil {
-            return all.filter { topicMatches.contains($0.qid) }
-        }
         // Insertion order, deliberately. Nothing re-sorts behind you.
         return all.filter { tab(for: $0) == panelType && passesTagFilter($0) }
     }
 
-    /// A topic you clicked in the topics pane. While it is set the question
-    /// panel shows every card that mentions it, whatever kind of card it is.
-    @Published var topicFilter: String?
-    @Published private var topicMatches: Set<String> = []
 
-    /// Shows the cards a topic appears in. Opens the lecture first when the
-    /// topic came from the folder or library list, since the cards are in it.
-    func showCards(for topic: Topic, in lecture: URL? = nil) {
-        if let lecture, document?.pdfURL != lecture { open(lecture: lecture) }
-        focusedQID = nil
-        topicMatches = questionsMentioning(topic.name)
-        topicFilter = topic.name
-        statusMessage = topicMatches.isEmpty
-            ? "Nothing in this lecture mentions “\(topic.name)”."
-            : nil
-    }
 
-    /// Every card that mentions a term -- in what you wrote, or on a slide it
-    /// cites.
-    ///
-    /// The slides count because that is where most of a topic actually lives. A
-    /// card reading "What are the four types?" is about hypersensitivity even
-    /// though it never says the word; the slide behind it says it on every
-    /// line. Searching only your own words would have found the cards where you
-    /// happened to repeat the slide, which are the ones you least need help
-    /// finding.
-    private func questionsMentioning(_ term: String) -> Set<String> {
-        let needle = term.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return [] }
-        var out = Set<String>()
-        for question in document?.questions ?? [] where !question.isEmpty {
-            if Self.mentions(needle, in: question.front.lowercased())
-                || Self.mentions(needle, in: question.back.lowercased()) {
-                out.insert(question.qid)
-                continue
-            }
-            for page in question.allPages
-            where Self.mentions(needle, in: pageText(page)) {
-                out.insert(question.qid)
-                break
-            }
-        }
-        return out
-    }
 
-    /// Substring, but not inside a longer word.
-    ///
-    /// A topic can be three letters -- "IgE", "ANA" -- and a plain `contains`
-    /// puts every card holding "banana" in a list about antinuclear antibodies.
-    /// Both sides are already lowercased by the callers.
-    static func mentions(_ needle: String, in haystack: String) -> Bool {
-        guard !needle.isEmpty, haystack.count >= needle.count else { return false }
-        var search = haystack[haystack.startIndex...]
-        while let found = search.range(of: needle) {
-            let beforeOK = found.lowerBound == haystack.startIndex
-                || !haystack[haystack.index(before: found.lowerBound)].isLetter
-            let afterOK = found.upperBound == haystack.endIndex
-                || !haystack[found.upperBound].isLetter
-            if beforeOK && afterOK { return true }
-            guard found.upperBound < haystack.endIndex else { return false }
-            search = haystack[haystack.index(after: found.lowerBound)...]
-        }
-        return false
-    }
-
-    private var pageTextCache: [Int: String] = [:]
-
-    /// A slide's text layer, lowercased and kept, because the topic search
-    /// walks every cited page of every card.
-    private func pageText(_ page: Int) -> String {
-        if let cached = pageTextCache[page] { return cached }
-        guard let pdf = document?.document, page >= 1, page <= pdf.pageCount else { return "" }
-        let text = (pdf.page(at: page - 1)?.string ?? "").lowercased()
-        pageTextCache[page] = text
-        return text
-    }
 
     // MARK: Which tab a question belongs in
 
@@ -686,167 +609,8 @@ final class AppState: ObservableObject {
         document.update(question)
     }
 
-    /// Puts every clinical topic already in the library under the right heading.
-    ///
-    /// Reads each lecture's cards and its notes straight off disk, so a lecture
-    /// you have not opened is fixed alongside the one you have -- the point
-    /// being that you should not have to visit two hundred files to correct a
-    /// routing decision this app got wrong.
-    ///
-    /// Driven by the cards rather than by guessing at names: a topic is moved to
-    /// Dx only because some card in that lecture has it as its Disease, which
-    /// is the only evidence that would justify moving something you filed by
-    /// hand.
-    @discardableResult
-    func reclassifyClinicalTopics() -> Int {
-        guard let library else { return 0 }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        var moved = 0
 
-        for url in library.allLectures() {
-            let questions: [Question]
-            if let document, document.pdfURL == url {
-                questions = document.questions
-            } else {
-                let sidecar = url.deletingPathExtension()
-                    .appendingPathExtension(AnkiIdentity.sidecarExtension)
-                guard let data = try? Data(contentsOf: sidecar),
-                      let file = try? decoder.decode(SidecarFile.self, from: data)
-                else { continue }
-                questions = file.questions
-            }
 
-            var wanted: [String: String] = [:]
-            for question in questions {
-                guard let template = Template.bestMatch(front: question.front,
-                                                        back: question.back,
-                                                        kind: question.kind,
-                                                        in: templates.templates),
-                      let values = template.recover(front: question.front,
-                                                    back: question.back)
-                else { continue }
-                let on = template.selectedOptions(inFront: question.front)
-                for blank in template.blanks(options: on) {
-                    guard let type = blank.filesUnder else { continue }
-                    for line in (values[blank.key] ?? "").components(separatedBy: .newlines) {
-                        let name = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard name.count > 2, name.count < 80 else { continue }
-                        wanted[name] = type
-                    }
-                }
-            }
-            guard !wanted.isEmpty else { continue }
-
-            let notesURL = AnkiIdentity.notesURL(for: url)
-            if let document, document.pdfURL == url, let notes {
-                // The open lecture goes through its own object, which owns the
-                // file and is watching it -- writing underneath it would be
-                // overwritten by its next autosave.
-                for (name, type) in wanted {
-                    guard let topic = notes.topics.first(where: { $0.id == name.lowercased() }),
-                          topic.type.caseInsensitiveCompare(type) != .orderedSame else { continue }
-                    notes.moveTopic(topic, to: type)
-                    moved += 1
-                }
-            } else {
-                moved += (try? TopicBlock.refile(wanted, inFileAt: notesURL)) ?? 0
-            }
-        }
-
-        statusMessage = moved == 0
-            ? "Every clinical topic is already under the right heading."
-            : "Re-filed \(moved) topic\(moved == 1 ? "" : "s")."
-        return moved
-    }
-
-    /// Clears out the half-typed topics an earlier version of this app filed on
-    /// every keystroke.
-    ///
-    /// It used to add a topic as you typed the Disease box, so one disease left
-    /// a ladder behind it: "Pyruvate kinase def", "…defi", "…defic", up to the
-    /// real one. The ladder is what identifies it -- three or more topics in one
-    /// section where each is the start of the next -- and only the longest is
-    /// kept.
-    ///
-    /// Three, not two, because two is an ordinary pair of topics: "Insulin" and
-    /// "Insulin resistance" are both things to know, and a rule that threw one
-    /// away would be worse than the mess it was cleaning. Rated topics are left
-    /// alone whatever shape they are in: a rating is work, and work is evidence
-    /// you meant to keep it.
-    @discardableResult
-    func tidyTypedTopics() -> Int {
-        guard let library else { return 0 }
-        var removed = 0
-
-        for url in library.allLectures() {
-            let notesURL = AnkiIdentity.notesURL(for: url)
-            let open = document?.pdfURL == url ? notes : nil
-            let topics: [Topic]
-            if let open {
-                topics = open.topics
-            } else {
-                guard let text = try? String(contentsOf: notesURL, encoding: .utf8)
-                else { continue }
-                topics = TopicBlock.split(text).topics
-            }
-            let doomed = Self.halfTyped(in: topics)
-            guard !doomed.isEmpty else { continue }
-
-            if let open {
-                notesEdit("tidying those topics", on: url) {
-                    for topic in open.topics where doomed.contains(topic.id) {
-                        open.removeTopic(topic)
-                    }
-                }
-                removed += doomed.count
-            } else {
-                removed += (try? TopicBlock.prune(doomed, inFileAt: notesURL)) ?? 0
-            }
-        }
-
-        statusMessage = removed == 0
-            ? "No half-typed topics to clear out."
-            : "Cleared \(removed) half-typed topic\(removed == 1 ? "" : "s")."
-        return removed
-    }
-
-    /// The ids of the rungs of every ladder, the top one excepted.
-    static func halfTyped(in topics: [Topic]) -> Set<Topic.ID> {
-        var doomed: Set<Topic.ID> = []
-        let bySection = Dictionary(grouping: topics) { $0.type.lowercased() }
-        for (_, section) in bySection {
-            // Longest first, so the first topic a rung belongs to is the longest
-            // one it is the start of.
-            let sorted = section.sorted { $0.name.count > $1.name.count }
-            for (index, top) in sorted.enumerated() {
-                let full = top.name.lowercased()
-                var rungs: [Topic] = []
-                for other in sorted.dropFirst(index + 1)
-                where other.name.count < top.name.count
-                    && full.hasPrefix(other.name.lowercased())
-                    && !doomed.contains(other.id) {
-                    rungs.append(other)
-                }
-                // Two rungs under the top one makes three topics in the ladder.
-                guard rungs.count >= 2 else { continue }
-
-                // And the rungs have to be a character apart, which is the part
-                // that says "typed" rather than "written". Glycolysis,
-                // Glycolysis regulation and Glycolysis regulation in liver is a
-                // ladder by the prefix test and three topics anyone might keep;
-                // a run of names each one letter longer than the last is not
-                // something a person sits down and writes.
-                let lengths = Set((rungs + [top]).map(\.name.count))
-                for rung in rungs where rung.comfort == .low
-                    && (lengths.contains(rung.name.count - 1)
-                        || lengths.contains(rung.name.count + 1)) {
-                    doomed.insert(rung.id)
-                }
-            }
-        }
-        return doomed
-    }
 
     // MARK: Tag filter
 
@@ -958,7 +722,7 @@ final class AppState: ObservableObject {
             // disease you were still typing when you pressed Cmd-Return is the
             // one that files.
             if let question = self.document?.question(qid: current.qid) {
-                self.fileTemplateTopics(of: self.adoptTemplate(of: question))
+                self.adoptTemplate(of: question)
             }
             self.document?.saveNow()
             // Collapse it. The card folding shut is the "done" -- clearer than
@@ -986,7 +750,6 @@ final class AppState: ObservableObject {
             return
         }
         let filed = adoptTemplate(of: question)
-        fileTemplateTopics(of: filed)
         settleKind(of: filed)
     }
 
@@ -1023,48 +786,6 @@ final class AppState: ObservableObject {
         return copy
     }
 
-    /// The named answers on a template card become topics in the lecture.
-    ///
-    /// A blank says where it files -- `disease` under Dx, `tx` under Tx, `rx`
-    /// under Rx -- and writing the card has already said "this lecture covers
-    /// this". The list fills itself as you work instead of being a second pass
-    /// you do from memory afterwards, which is the pass nobody does.
-    ///
-    /// On leaving the card rather than as you type: a half-typed disease name is
-    /// not a topic, and a list growing a line per keystroke would be unusable.
-    /// A multi-line answer files a topic per line, because that is what a list
-    /// of drugs is. Filed once and then yours: renaming the box afterwards
-    /// leaves the topic alone, since a topic you have rated is no longer a copy
-    /// of the card's wording.
-    private func fileTemplateTopics(of question: Question) {
-        guard let notes, let template = template(for: question) else { return }
-        let values = template.recover(front: question.front, back: question.back) ?? [:]
-        guard !values.isEmpty else { return }
-        let on = template.selectedOptions(inFront: question.front)
-        let live = Set(topicTypes.filter(\.enabled).map { $0.name.lowercased() })
-
-        var filed: [(name: String, type: String)] = []
-        var seen = Set(notes.topics.map(\.id))
-        for blank in template.blanks(options: on) {
-            // A section switched off in Settings is a section you have said you
-            // do not use, so nothing is filed into it.
-            guard let type = blank.filesUnder, live.contains(type.lowercased()) else { continue }
-            for line in (values[blank.key] ?? "").components(separatedBy: .newlines) {
-                var name = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                // The same line read from a card written as a bulleted list.
-                while name.hasPrefix("-") || name.hasPrefix("*") || name.hasPrefix("•") {
-                    name = String(name.dropFirst()).trimmingCharacters(in: .whitespaces)
-                }
-                guard !name.isEmpty, seen.insert(name.lowercased()).inserted else { continue }
-                filed.append((name: name, type: type))
-            }
-        }
-        guard !filed.isEmpty else { return }
-        notesEdit(filed.count == 1 ? "adding that topic" : "adding those topics",
-                  on: notes.pdfURL) {
-            for entry in filed { notes.addTopic(entry.name, type: entry.type) }
-        }
-    }
 
     /// A card that never became the kind it was opened as becomes a Basic one.
     ///
@@ -1131,7 +852,6 @@ final class AppState: ObservableObject {
             // way of leaving a card, so it settles here as it would if you had
             // clicked away from it.
             let filed = adoptTemplate(of: question)
-            fileTemplateTopics(of: filed)
             settleKind(of: filed)
             return
         }
@@ -1750,7 +1470,7 @@ final class AppState: ObservableObject {
         return true
     }
 
-    /// Wrap any change to a lecture's topics or questions so it can be taken
+    /// Wrap any change to a lecture's question list so it can be taken
     /// back. Records nothing when the change turned out to be a no-op.
     func notesEdit(_ label: String, on pdfURL: URL, addedQIDs: [String] = [],
                    _ change: () -> Void) {
@@ -1767,14 +1487,14 @@ final class AppState: ObservableObject {
 
     private func notesLists(for pdfURL: URL) -> NotesLists {
         if let notes, notes.pdfURL == pdfURL {
-            return NotesLists(topics: notes.topics, questions: notes.questions)
+            return NotesLists(questions: notes.questions)
         }
         return NotesFile.lists(forPDF: pdfURL)
     }
 
     private func applyNotes(_ lists: NotesLists, to pdfURL: URL) {
         if let notes, notes.pdfURL == pdfURL {
-            notes.replaceLists(topics: lists.topics, questions: lists.questions)
+            notes.replaceLists(questions: lists.questions)
         } else {
             try? NotesFile.write(lists, forPDF: pdfURL)
         }
@@ -2310,53 +2030,13 @@ final class AppState: ObservableObject {
         return file.reviewed ?? false
     }
 
-    // MARK: - Topic types
 
-    var topicTypes: [TopicType] { SettingsStore.shared.settings.topicTypes }
 
-    /// Folded sections, by type. Per type rather than per lecture: fold Rx once
-    /// and it stays folded everywhere, which is what you meant by folding it.
-    @Published private var collapsedTopicSections: Set<String> =
-        Set(UserDefaults.standard.stringArray(forKey: "collapsedTopicSections") ?? [])
 
-    func isTopicSectionCollapsed(_ type: String) -> Bool {
-        collapsedTopicSections.contains(type.lowercased())
-    }
 
-    func toggleTopicSection(_ type: String) {
-        let key = type.lowercased()
-        if collapsedTopicSections.contains(key) {
-            collapsedTopicSections.remove(key)
-        } else {
-            collapsedTopicSections.insert(key)
-        }
-        UserDefaults.standard.set(Array(collapsedTopicSections), forKey: "collapsedTopicSections")
-    }
 
-    func addTopicType(_ raw: String) {
-        let name = TopicType.tidy(raw)
-        guard !name.isEmpty,
-              !topicTypes.contains(where: { $0.id == name.lowercased() }) else { return }
-        SettingsStore.shared.settings.topicTypes.append(TopicType(name: name))
-    }
 
-    func setTopicType(_ type: TopicType, enabled: Bool) {
-        guard let index = topicTypes.firstIndex(where: { $0.id == type.id }) else { return }
-        SettingsStore.shared.settings.topicTypes[index].enabled = enabled
-    }
 
-    /// Removes the definition. Anything already filed under it stays in its
-    /// notes file and keeps its section, switched off, until you move it --
-    /// exactly as if you had toggled it. Built-ins are never removed, the same
-    /// rule tags follow.
-    func removeTopicType(_ type: TopicType) {
-        guard !type.isBuiltIn else { return }
-        SettingsStore.shared.settings.topicTypes.removeAll { $0.id == type.id }
-    }
-
-    func moveTopicTypes(from source: IndexSet, to destination: Int) {
-        SettingsStore.shared.settings.topicTypes.move(fromOffsets: source, toOffset: destination)
-    }
 
     // MARK: - Syncing back from Anki
 
@@ -2790,7 +2470,6 @@ final class AppState: ObservableObject {
 
     func forgetVocabulary() {
         vocabularyCache.removeAll()
-        pageTextCache.removeAll()
         phraseCache = nil
     }
 
@@ -4018,7 +3697,6 @@ final class AppState: ObservableObject {
     /// the first ⌘T went to a row that kind of card does not even show, and you
     /// had to click a row to fix it.
     func show(_ type: PanelType) {
-        topicFilter = nil
         panelType = type
         // Nothing opens. Switching tabs is "show me these", not "put me back in
         // one of them" -- and the card it chose was the last one you happened to

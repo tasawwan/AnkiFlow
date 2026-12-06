@@ -45,6 +45,9 @@ struct AnkiExporter {
     let libraryRoot: URL
     let settings: AppSettings
     let templates: [Template]
+    /// Ticked on the export sheet: slide images without any of your markup.
+    /// Nothing else about the export changes, including the note text.
+    var cleanSlides: Bool = false
 
     /// Returns the summary plus the lectures with their export records updated,
     /// so the caller can persist them.
@@ -54,7 +57,8 @@ struct AnkiExporter {
 
         let renderer = PageRenderer(
             cacheDirectory: AppPaths.cacheDirectory,
-            settings: settings
+            settings: settings,
+            clean: cleanSlides
         )
 
         let workDirectory = FileManager.default.temporaryDirectory

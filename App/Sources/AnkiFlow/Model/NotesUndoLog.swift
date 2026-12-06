@@ -1,14 +1,6 @@
 import Foundation
 
-/// Undo for the two structured lists that live in a lecture's notes file.
-///
-/// **One ledger for both, not one each.** Topics and lecture questions are edited
-/// from opposite ends of the window, and a ledger per panel would mean ⌘Z's
-/// meaning depended on which of them the app thought was focused -- which is
-/// precisely the unpredictability that argues against a single global ledger in
-/// the first place. They are one domain: lines in one file, changed by clicking
-/// rows. One ledger over both gives "take back the last row I changed", which is
-/// what anyone pressing ⌘Z in either panel means.
+/// Undo for the lecture-question list that lives in a lecture's notes file.
 ///
 /// It is **not** merged with the question log or the markup stack. Those are
 /// different kinds of act on different artefacts, and mixing them is how ⌘Z
@@ -19,14 +11,13 @@ import Foundation
 /// can be edited in another app between doing a thing and undoing it -- which
 /// `after` is checked against before anything is written back.
 struct NotesLists: Equatable {
-    var topics: [Topic]
     var questions: [LectureQuestion]
 }
 
 struct NotesUndoStep {
     let label: String
-    /// The lecture, by its PDF. The library scope can change topics in a lecture
-    /// that is not open, so a step cannot assume it applies to the open one.
+    /// The lecture, by its PDF. The library scope can change a lecture that is
+    /// not open, so a step cannot assume it applies to the open one.
     let pdfURL: URL
     let before: NotesLists
     let after: NotesLists
@@ -88,18 +79,15 @@ enum NotesFile {
     static func lists(forPDF pdfURL: URL) -> NotesLists {
         let text = (try? String(contentsOf: AnkiIdentity.notesURL(for: pdfURL),
                                 encoding: .utf8)) ?? ""
-        let topics = TopicBlock.split(text)
-        let questions = QuestionBlock.split(topics.body)
-        return NotesLists(topics: topics.topics, questions: questions.questions)
+        let questions = QuestionBlock.split(text)
+        return NotesLists(questions: questions.questions)
     }
 
     static func write(_ lists: NotesLists, forPDF pdfURL: URL) throws {
         let url = AnkiIdentity.notesURL(for: pdfURL)
         let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        let body = QuestionBlock.split(TopicBlock.split(existing).body).body
-        let markdown = TopicBlock.join(
-            topics: lists.topics,
-            body: QuestionBlock.join(questions: lists.questions, body: body))
+        let body = QuestionBlock.split(existing).body
+        let markdown = QuestionBlock.join(questions: lists.questions, body: body)
         // The same rule as everywhere else: nothing left means no file.
         if markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             try? FileManager.default.removeItem(at: url)

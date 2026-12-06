@@ -141,12 +141,6 @@ struct AnkiFlowApp: App {
             Button("Sort Questions by Slide") { state.sortQuestionsBySlides() }
                 .disabled(state.document == nil)
 
-            Button("Re-file Clinical Topics") { state.reclassifyClinicalTopics() }
-                .disabled(state.library == nil)
-
-            Button("Tidy Half-Typed Topics") { state.tidyTypedTopics() }
-                .disabled(state.library == nil)
-
             Divider()
 
             Button("Export Deck…") {

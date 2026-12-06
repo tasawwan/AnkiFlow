@@ -142,8 +142,8 @@ struct TagBar: View {
 /// A button rather than three checkboxes, and one rather than a segmented row:
 /// yield is a single value, the control should read as that value, and the
 /// answer is nearly always the default. Clicking walks Normal → High → Low and
-/// round again, the way the comfort button in the topics panel does — a misclick
-/// costs two more clicks rather than a trip into a menu.
+/// round again — a misclick costs two more clicks rather than a trip into a
+/// menu.
 struct YieldButton: View {
     @EnvironmentObject var state: AppState
     @Environment(\.palette) private var palette

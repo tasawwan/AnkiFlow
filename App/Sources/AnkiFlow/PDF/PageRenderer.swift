@@ -16,6 +16,13 @@ import UniformTypeIdentifiers
 struct PageRenderer {
     let cacheDirectory: URL
     let settings: AppSettings
+    /// Render the slide as the lecture shipped it: nothing you drew on it.
+    ///
+    /// A per-export choice rather than a setting, which is why it lives here
+    /// and not in `AppSettings`. Occlusion masks are *not* covered by it --
+    /// they are the card's question, not a mark on the slide -- so they are
+    /// still painted. See `render`.
+    var clean: Bool = false
 
     /// WebP encoding is not available on every macOS version, so ask rather than assume.
     static let webPSupported: Bool = {
@@ -62,11 +69,17 @@ struct PageRenderer {
         if let crop, !crop.isFullPage { cropPart = "_c\(crop.fingerprint)" }
         var maskPart = ""
         if let masks, !masks.isEmpty { maskPart = "_m\(masks.fingerprint)" }
+        // In the name, for exactly the reason the crop is: a clean render and a
+        // marked-up one of the same slide are two different pictures, and
+        // sharing a filename would mean the cache hands back whichever was
+        // written first -- an export you asked to be clean coming out covered
+        // in ink, with no error anywhere.
+        let cleanPart = clean ? "_clean" : ""
         // renderVersion is in the name as well as in the content hash. Without
         // it, changing a rendering setting that leaves the width and format
         // alone rewrites every note while the cache keeps serving the old
         // picture -- the cards change and the images don't.
-        return "af_\(prefix)_p\(paddedPage)\(cropPart)\(maskPart)"
+        return "af_\(prefix)_p\(paddedPage)\(cropPart)\(maskPart)\(cleanPart)"
             + "_w\(settings.imageWidth)v\(settings.renderVersion).\(fileExtension)"
     }
 
@@ -180,11 +193,21 @@ struct PageRenderer {
         context.interpolationQuality = .high
         context.scaleBy(x: scale, y: scale)
         context.translateBy(x: -bounds.origin.x, y: -bounds.origin.y)
-        let flags = page.annotations.filter { annotation in
-            PDFEditing.isFlag(annotation)
+        // The corner flags are the app's own marks on the page and never
+        // belong in a card. With `clean` on, nothing you put on the page does:
+        // every annotation still visible is hidden for the draw, and the two
+        // passes below that paint the app's own markup are skipped.
+        //
+        // Only the ones that *were* visible, and they go back exactly as they
+        // were. A highlight hidden in your file was hidden by whoever wrote it,
+        // and the editor hides its own text boxes and highlights on purpose --
+        // revealing either of those on the way out would be this app editing
+        // your document without being asked.
+        let suppressed = page.annotations.filter { annotation in
+            clean ? annotation.shouldDisplay : PDFEditing.isFlag(annotation)
         }
-        flags.forEach { $0.shouldDisplay = false }
-        defer { flags.forEach { $0.shouldDisplay = true } }
+        suppressed.forEach { $0.shouldDisplay = false }
+        defer { suppressed.forEach { $0.shouldDisplay = true } }
         page.draw(with: box, to: context)
 
         // The same highlight pass the screen uses, inside the same transform the
@@ -194,14 +217,18 @@ struct PageRenderer {
         // would have left every exported slide looking like the old one.
         // Straight into the bitmap the page was just drawn into, and already in
         // page coordinates, so the multiply has the slide to work against.
-        PDFEditing.drawHighlights(on: page, in: context, box: box)
+        if !clean {
+            PDFEditing.drawHighlights(on: page, in: context, box: box)
+        }
 
         // And the text boxes, for the same reason: they are hidden from PDFKit
         // because the editor draws them itself -- one text box drawn twice is a
         // smear -- so nothing drew them here at all, and a note you typed onto a
         // slide was on the slide and missing from the card. Above the highlights
         // and below the masks, which is the order they are in on screen.
-        PDFEditing.drawTextBoxes(on: page, in: context)
+        if !clean {
+            PDFEditing.drawTextBoxes(on: page, in: context)
+        }
 
         if let masks, !masks.isEmpty {
             // Painted inside the same transform the page was drawn with, in page

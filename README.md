@@ -23,8 +23,6 @@ Using keyboard shortcuts, you can create Anki decks with just a few key strokes,
 - [Cropping a slide](#cropping-a-slide)
 - [Editing the PDF](#editing-the-pdf)
 - [Lecture notes](#lecture-notes)
-- [Topics](#topics)
-- [Lecture questions](#lecture-questions)
 - [Tags](#tags)
 - [Checking your cards before you export](#checking-your-cards-before-you-export)
 - [Exporting](#exporting)
@@ -209,7 +207,7 @@ Everything above leaves your lecture file untouched. This doesn't — it's the o
 
 Cards are for details. Notes are for the shape of the thing — what this lecture was actually about, the bit that finally made sense, the question you want to ask someone.
 
-The notes pane sits at the bottom of the right panel (**⌘4** to hide or show it, and you can drag the divider). It's an ordinary rich text editor: **bold** (⌘B), *italic* (⌘I), underline (⌘U), ~~strikethrough~~ (⇧⌘X), a link (⌘K), three sizes of heading, and bullets.
+The notes pane sits at the foot of the library sidebar, under your lectures (**⌘4** to hide or show it, and you can drag the divider between them). It's an ordinary rich text editor: **bold** (⌘B), *italic* (⌘I), underline (⌘U), ~~strikethrough~~ (⇧⌘X), a link (⌘K), three sizes of heading, and bullets.
 
 **Bigger or smaller text.** The two buttons at the right of the toolbar change how large your notes are drawn, from small to quite large. It's a display setting — it changes nothing in the file, and every lecture opens at the size you last chose.
 
@@ -227,69 +225,13 @@ It follows the lecture the way your questions do: rename or move the PDF and the
 
 ---
 
-## Topics
+## What happened to topics and lecture questions
 
-A topic is a name and how well you know it. Nothing else — the writing about it goes in the notes.
+Earlier versions had two more lists in that `.md`: a **Topics** block at the top, and a **Lecture Questions** block under it. Both are gone. Topics were a name and a rating, which is a thing Anki already does better than a sidebar list, and lecture questions were draft cards in a pane next to the real ones — two places to write a question, neither of them the deck.
 
-The panel sits at the foot of the library sidebar, on a divider you can drag. Type a name, press return, and it joins the list. Each row has one button that steps through **Low, Medium, High, Mastered** and back round again. Double-click a topic to rename it; the ✕ on hover deletes it.
+**Nothing is lost.** Open a lecture that has either block and it is read once and folded into your notes as ordinary Markdown — the topics as a list, the questions as `- [x]` tick boxes with their answers and slides — then written back as prose you own. Edit it, keep it, delete it; it is your file.
 
-**Three views**, from the switch at the top. *Lecture* is the one you have open. *Folder* is everything in that lecture's folder. *Library* is the lot, grouped by lecture — click a lecture name to open it. Rating and deleting work in all three, so you can go through a whole block without opening a single lecture.
-
-**The list holds still while you work.** Rating a topic doesn't move it, so nothing jumps out from under your cursor mid-session. The circular arrow at the top sorts when you're ready — least comfortable first — and in the folder and library views it also picks up anything you've changed elsewhere.
-
-**Where it goes.** The top of the same `.md` as your notes, so opening the file anywhere shows the list above the writing it belongs to:
-
-```markdown
-<!-- ankiflow:topics -->
-
-## Topics
-
-- Wiggers diagram — low
-- Preload vs afterload — medium
-- Ejection fraction — mastered
-
-<!-- /ankiflow:topics -->
-```
-
-Always sorted, least comfortable first. The `<!-- -->` lines are invisible anywhere the Markdown is rendered, and the notes editor never shows this block at all — it shows your writing and nothing else.
-
-**Edit it anywhere.** Type `- Baroreflex` into the file by hand and it appears here rated Low, tidied into place a second later. Delete the last topic and the whole block goes; empty the file completely and the file goes too.
-
----
-
-## Lecture questions
-
-The pane between your cards and your notes, for the thing that didn't land while the lecturer was still talking. Write it down fast, tick it off once you can answer it.
-
-Think of these as draft cards. They have everything a real card has — a question, an answer, slides on either side, tags — they just aren't in your question file yet, because they aren't finished.
-
-Each row has a checkbox and a caret. Tick one when you can answer it — it stays in the list, struck through, with a tally at the top so you can see what's left. The caret opens the answer box, both slide rows and the tags. The slide rows work exactly as they do on a card: click one to aim ⌘T and ⌘E at it, click again to type page numbers.
-
-Double-click a question to reword it; the ✕ on hover deletes it.
-
-**Turning one into a card.** **Move *n* to Cards** at the top takes across every question that's ticked *and* has an answer — written words or an attached slide, either counts. A slide on the *question* side doesn't count as an answer. The arrow on a row does one at a time. Everything crosses over: question, answer, both slide rows, your tags, plus a `lecture-question` tag so you can always find the cards you wrote during a lecture. It leaves the questions list when it does, and ⌘Z puts it back.
-
-**The list holds still while you work**, same as topics — ticking never reorders it, and the circular arrow sorts unanswered to the top when you ask. Unlike topics, the file keeps them in the order you asked them.
-
-**Where it goes.** A second block in the same `.md`, under the topics, using ordinary task-list checkboxes — so VS Code and GitHub render real tick boxes, and you can tick one there:
-
-```markdown
-<!-- ankiflow:questions -->
-
-## Lecture Questions
-
-- [x] Why does a stiff ventricle raise filling pressure without raising volume?
-  > Compliance is the slope of the diastolic P–V curve, so the same volume
-  > sits higher up a steeper line.
-  > Question slides: 11
-  > Slides: 12, 14
-  > Tags: high-yield, physiology
-- [ ] Why is isovolumetric relaxation energy-dependent?
-
-<!-- /ankiflow:questions -->
-```
-
-The answer is a blockquote under its question, which is exactly what the caret folds. Add `- [ ] Why…` by hand and it turns up here unanswered.
+If you want a draft card now, write the card. A question with no answer yet is a perfectly good card to leave open.
 
 ---
 
@@ -321,6 +263,10 @@ Choose how much to export — this lecture, this folder, or everything — and w
 ![What an export did](docs/images/Export%20Confirmation.png)
 
 If you're importing a `.apkg` file by hand, leave Anki's **Update notes** on *If newer* and tick **Merge notetypes**. The export window reminds you.
+
+**Clean slides.** Tick **Clean slides — leave out everything I've drawn on them** and the slide images come out as the lecture shipped them: no ink, no highlighter, no text boxes, no shapes, no slide tags. Occlusion masks are still painted on, because a mask is the card's question rather than a mark on the slide. Your PDF isn't touched either way, and the box goes back off next time you open the window — the marks on a slide are usually the reason the slide is on the card, so leaving them out is a thing you choose for one export rather than a setting that keeps applying.
+
+It's a different picture, so the notes that cite those slides count as changed and get rewritten. Your review history survives that, the same as any other change.
 
 ### Two things Anki can't do
 
@@ -366,7 +312,7 @@ YourLectures/                    ← the folder you opened
 ├── Immunology/
 │   ├── Lecture 04.pdf
 │   ├── Lecture 04.ankiflow.json ← your questions for that lecture
-│   └── Lecture 04 Notes.md      ← your notes, topics and lecture questions
+│   └── Lecture 04 Notes.md      ← your notes
 ```
 
 **AnkiFlow writes nothing else into your folders.** Your questions sit next to the PDF they belong to as plain readable text, your notes next to that, and that is the whole of it. They're hidden in Finder by default (press ⇧⌘. to see them), and a lecture with no questions gets no file at all.
@@ -377,7 +323,7 @@ If you used an earlier version you'll have a `.ankiflow` folder sitting in your 
 
 **Questions save automatically.** PDF markup and slide reordering are separate: while editing a PDF, click Save to write those changes into the PDF. ⌘⏎ finishes a question and folds it shut; ⌘Z undoes and ⇧⌘Z redoes.
 
-**Undo covers the session you're in.** ⌘Z takes back the last thing you did in whatever you're working on — a card, a mark on a slide, a topic, a line of text. Closing AnkiFlow starts fresh: nothing from yesterday comes back tomorrow.
+**Undo covers the session you're in.** ⌘Z takes back the last thing you did in whatever you're working on — a card, a mark on a slide, a line of text. Closing AnkiFlow starts fresh: nothing from yesterday comes back tomorrow.
 
 **Marks on a slide are the exception to autosave**, so they're the one thing you get asked about. Quit with unsaved marks and AnkiFlow offers to write them into the PDF, throw them away, or stay put.
 

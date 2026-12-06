@@ -5,38 +5,15 @@ struct TemplateBlank: Codable, Identifiable, Equatable {
     var label: String
     var multiline: Bool
     var optional: Bool
-    /// Which section of the lecture's topic list this blank's answer files
-    /// under, or nil for a blank that files nowhere. Set here only to override
-    /// what the key already implies -- see `filesUnder`.
-    var topicType: String?
 
     var id: String { key }
 
-    /// Where an answer goes when the template does not say.
-    ///
-    /// Named by the key, because the key is already the name of the thing: a
-    /// blank called `disease` holds a disease wherever it was written, in a
-    /// shape the app ships with or one you wrote this morning. Taking it from
-    /// the key rather than from a setting on each blank means the templates
-    /// already in your file file their answers correctly without being edited.
-    static let topicTypesByKey: [String: String] = [
-        "disease": "Dx", "dx": "Dx", "diagnosis": "Dx", "condition": "Dx",
-        "tx": "Tx", "treatment": "Tx", "management": "Tx",
-        "rx": "Rx", "drug": "Rx", "drugs": "Rx", "med": "Rx", "meds": "Rx"
-    ]
-
-    /// The topic section this blank's answer belongs in, if any.
-    var filesUnder: String? {
-        topicType ?? TemplateBlank.topicTypesByKey[key.lowercased()]
-    }
-
     init(key: String, label: String? = nil, multiline: Bool = false,
-         optional: Bool = false, topicType: String? = nil) {
+         optional: Bool = false) {
         self.key = key
         self.label = label ?? key.capitalized
         self.multiline = multiline
         self.optional = optional
-        self.topicType = topicType
     }
 
     init(from decoder: Decoder) throws {
@@ -45,7 +22,6 @@ struct TemplateBlank: Codable, Identifiable, Equatable {
         label = try c.decodeIfPresent(String.self, forKey: .label) ?? key.capitalized
         multiline = try c.decodeIfPresent(Bool.self, forKey: .multiline) ?? false
         optional = try c.decodeIfPresent(Bool.self, forKey: .optional) ?? false
-        topicType = try c.decodeIfPresent(String.self, forKey: .topicType)
     }
 }
 
@@ -668,11 +644,11 @@ final class TemplateStore: ObservableObject {
             front: "What disease is this patient presenting with?",
             // The answer is a named box, not a free field: the disease is the
             // thing being learnt, so it is worth the app knowing which words on
-            // the card are the disease -- that is what lets it file itself under
-            // Dx in the lecture's topics. The second box is the free one, for
-            // whatever else belongs on the back.
+            // the card are the disease -- that is what lets the tab read the
+            // card back as a CC. The second box is the free one, for whatever
+            // else belongs on the back.
             back: "{{disease}}\n\n{{details}}",
-            blanks: [TemplateBlank(key: "disease", label: "Disease", topicType: "Dx"),
+            blanks: [TemplateBlank(key: "disease", label: "Disease"),
                      TemplateBlank(key: "details", label: "More details",
                                    multiline: true, optional: true)],
             slides: .front,
@@ -696,7 +672,7 @@ final class TemplateStore: ObservableObject {
             // Named here too, though it is on the front: which disease a card is
             // about is the same fact whichever side you had to type it on, and
             // it files under Dx from either.
-            blanks: [TemplateBlank(key: "disease", label: "Disease", topicType: "Dx"),
+            blanks: [TemplateBlank(key: "disease", label: "Disease"),
                      TemplateBlank(key: "presentation", label: "Presentation",
                                    multiline: true),
                      TemplateBlank(key: "details", label: "More details",
@@ -723,10 +699,8 @@ final class TemplateStore: ObservableObject {
         TemplateOption(key: "treat", label: "How do you treat it?",
                        question: "How do you treat it?",
                        answer: "Tx: {{tx}}\nRx: {{rx}}",
-                       blanks: [TemplateBlank(key: "tx", label: "Tx", multiline: true,
-                                              topicType: "Tx"),
-                                TemplateBlank(key: "rx", label: "Rx", multiline: true,
-                                              topicType: "Rx")])
+                       blanks: [TemplateBlank(key: "tx", label: "Tx", multiline: true),
+                                TemplateBlank(key: "rx", label: "Rx", multiline: true)])
     ]
 
     func reload() {

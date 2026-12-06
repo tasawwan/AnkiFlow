@@ -34,6 +34,11 @@ struct ExportSheet: View {
     @State private var confirmingReset = false
     @State private var confirmingPackage = false
     @State private var confirmingMove = false
+    /// Deliberately not persisted, and off every time the sheet opens. The
+    /// marks on a slide are usually the reason the slide is on the card, so
+    /// leaving them out is a thing to choose for one export rather than a
+    /// setting that quietly keeps applying.
+    @State private var cleanSlides = false
     @State private var movedOffered = false
     @State private var resetResult: String?
 
@@ -113,8 +118,16 @@ struct ExportSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if destination == .package {
-                packageWarning
+            // Grouped to stay under the ten-child limit a ViewBuilder imposes.
+            // No effect on the layout.
+            Group {
+                if destination == .package {
+                    packageWarning
+                }
+
+                if destination != .archive {
+                    cleanSlidesOption
+                }
             }
 
             // Shown whenever the port is dead and the chosen destination needs
@@ -142,6 +155,26 @@ struct ExportSheet: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(running || (destination == .anki && ankiReachable == false))
             }
+        }
+    }
+
+    /// Slides without your markup, for this export only.
+    ///
+    /// Not offered for the lecture archive: that ships the PDFs themselves, and
+    /// a copy of your lecture with your own annotations stripped out is a
+    /// different and much less wanted thing than a clean card image.
+    @ViewBuilder
+    private var cleanSlidesOption: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: $cleanSlides) {
+                Text("Clean slides — leave out everything I've drawn on them")
+            }
+            .toggleStyle(.checkbox)
+            Text("Slide images come out as the lecture shipped them: no ink, highlighter, text boxes, shapes or slide tags. Occlusion masks are still painted on — they're the card's question, not a mark on the slide. Your PDF isn't touched, and this goes back off next time you open this sheet.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 20)
         }
     }
 
@@ -726,7 +759,8 @@ struct ExportSheet: View {
             let exporter = AnkiExporter(
                 libraryRoot: library.root,
                 settings: library.settings,
-                templates: state.templates.templates
+                templates: state.templates.templates,
+                cleanSlides: cleanSlides
             )
             let (result, updated) = try exporter.export(plans: plans, to: destination)
             for plan in updated { writeBack(plan) }
@@ -759,7 +793,8 @@ struct ExportSheet: View {
                 let exporter = AnkiExporter(
                     libraryRoot: library.root,
                     settings: library.settings,
-                    templates: state.templates.templates
+                    templates: state.templates.templates,
+                    cleanSlides: cleanSlides
                 )
                 let (result, updated) = try exporter.export(plans: plans, to: temporary)
                 try await AnkiConnect.importPackage(at: temporary)

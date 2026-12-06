@@ -133,21 +133,13 @@ Reading is hand-written rather than `NSAttributedString(markdown:)`, which disca
 
 `LectureNotes` polls the file every two seconds, the same way `Library` watches its folder. The folder is the truth: an external edit is reloaded, and a file deleted in Finder empties the pane rather than being silently rewritten by the next autosave. The reload is signalled by a `reloadToken` rather than by the editor watching `text`, which changes on every keystroke — reloading the view from that would reset the caret with each character typed.
 
-The file holds three things, in this order: the topics block, the lecture-questions block, then the prose. Both blocks are fenced by HTML comments (`<!-- ankiflow:topics -->`, `<!-- ankiflow:questions -->`) — invisible in every rendered view of the Markdown, and unambiguous to find. They compose rather than nest: `TopicBlock.split` takes its block off the front and hands the rest to `QuestionBlock.split`, and `join` runs the other way round, so a file with neither block is exactly the prose.
+The file now holds one thing: the prose. Earlier versions put two structured lists above it — a topics block and a lecture-questions block, each fenced by HTML comments (`<!-- ankiflow:topics -->`, `<!-- ankiflow:questions -->`) and each with a panel of its own. Both panels are gone, and so is `Topic.swift`.
 
-**The blocks never reach the editor.** `LectureNotes.text` is the prose alone; the blocks are split off on load and re-emitted on save. The panels are the editing surface for them, and the notes editor shows what you wrote and nothing else.
+**The migration is one-way and happens on open.** `QuestionBlock.split` still takes a questions block off the front, and `LectureNotes.load` folds whatever it finds into the prose as ordinary task-list Markdown (`fold(questions:into:)`), then saves once. A topics block is not parsed at all any more: `LectureNotes.unfenced` drops its two comment lines and leaves the heading and bullets where they are, which is what the list always looked like in the file. Either case sets `needsMigrationSave`, so a lecture is converted the first time it is opened and never carries a format nothing reads.
 
-A lecture question is a **draft card**: `text`, `answer`, `questionSlides`, `answerSlides`, `tags`, `answered`. Everything a `Question` has, held here rather than in the sidecar because it is not finished. Promotion maps it across whole and adds `AppState.promotedTag`, registering that tag in the library's list so it is filterable like any other.
+`LectureQuestion` and `QuestionBlock` survive the panel's removal because the file format has to keep reading: a `- [x]` line someone typed by hand, or a file written by an older build, still has to come out as the words that were in it. Nothing in the UI creates one.
 
-In the block, `Slides:` unqualified means the answer's — that is what it has always meant, so a notes file written before questions had a front row still reads correctly. The front row is `Question slides:`, and tags are `Tags:`.
-
-**Both are read forgivingly and written canonically.** A topic line with no rating parses as `low`; a bare line under a question is taken as that question's answer even without the `>` marker; slide lists accept `12, 14` or `12–14` in any case. `blockIsCanonical(in:)` then asks whether what is on disk is already exactly what this app would write, and if not schedules a tidy save — so a topic added by hand in VS Code is rated and sorted into place about a second later.
-
-That comparison is deliberately **block-only, never the prose.** `RichTextMarkdown` is not guaranteed byte-identical round-trip, and rewriting somebody's notes because a space moved would be exactly the silent edit that keeping notes as a plain file is meant to prevent.
-
-Topics are written sorted — weakest first, then alphabetically — because being readable in the Markdown is the whole reason they live there. Lecture questions are **not** auto-sorted: the order you asked them in is information. Neither list reorders when you rate or tick a row, because a row that moves out from under the cursor mid-click makes the panel unusable; both panels sort on demand from a button in their header.
-
-`LectureQuestion.slides` attaches to the *answer*, which is what makes promotion a straight mapping: question → front, answer → back, slides → answer stack, the shape a Basic card already has. `AppState.promoteLectureQuestions` moves rather than copies — the same question in two lists is two places to keep an answer in step. It builds the cards before recording anything so the undo step can carry their qids, which is what makes the move one action: a single ⌘Z removes the cards *and* puts the questions back, rather than the two halves coming back on separate presses from two different ledgers.
+Canonical-form tidying is what is left of the old round-trip discipline: `blockIsCanonical(in:)` asks whether a questions block on disk is already exactly what this app would write, and schedules a tidy save if not. That comparison is deliberately **block-only, never the prose.** `RichTextMarkdown` is not guaranteed byte-identical round-trip, and rewriting somebody's notes because a space moved would be exactly the silent edit that keeping notes as a plain file is meant to prevent.
 
 ### `AnkiIdentity.Companion`
 
@@ -163,7 +155,7 @@ Note the shape of the iteration: each case builds **both** ends of a rename from
 | `Application Support/AnkiFlow/Templates.json` | Every template, built-ins included |
 | `~/Library/Caches/AnkiFlow/slides` | Rendered slide images. Safe to delete; regenerated on demand. |
 | `<lecture>.ankiflow.json` | That lecture's questions, beside its PDF |
-| `<lecture> Notes.md` | That lecture's notes, topics and lecture questions |
+| `<lecture> Notes.md` | That lecture's notes |
 
 **Nothing is written inside a library any more.** Settings moved to `Application Support/AnkiFlow/Settings.json` (`SettingsStore`, a `@MainActor` singleton; `Library.settings` is a passthrough to it so `library.settings.x` still reads the same, and `Library` forwards its `objectWillChange` or nothing redraws). Rendered slide images moved to `~/Library/Caches/AnkiFlow/slides` — `AppPaths.cacheDirectory`, one cache for every library, which is safe because the media filenames already carry the PDF's own SHA-256 prefix. Save snapshots are gone entirely.
 
@@ -253,7 +245,7 @@ A mask's id is a ULID, not its array position, because it becomes part of the GU
 
 `encode(to:)` is hand-written so Int-keyed maps serialize as string keys; Swift's synthesized encoding emits them as a flat `[key, value, key, value]` array, which is unreadable in a file users are expected to be able to open.
 
-**`Topic.swift`** / **`LectureQuestion.swift`** — the two structured lists that live in the notes file, and the parsers and writers for their blocks. Identity is the text itself (`name.lowercased()`, `text.lowercased()`), so nothing invisible has to be written into a file the user reads in a text editor; the cost is that editing a row re-keys it, which is fine for lists this size and is why neither supports duplicates. `TopicBlock.rate`/`rename`/`remove` do a read-modify-write on *another* lecture's file, for the folder and library scopes; the open lecture always goes through its own `LectureNotes`, which owns the file and is watching it.
+**`LectureQuestion.swift`** — the draft-card list that used to live above the notes, and the parser and writer for its block. Identity is the text itself (`text.lowercased()`), so nothing invisible has to be written into a file the user reads in a text editor; the cost is that editing a row re-keys it, which is why duplicates were never supported. Kept for reading only: see the notes section above for what happens to a block that is still there.
 
 **`LectureDocument.swift`** — one PDF and its questions. Autosaves 1.5 s after the last keystroke, forced on commit, lecture switch, resign-active and quit. Writes are atomic (temp file then rename), so a crash cannot truncate a lecture. A file modified underneath the app is copied aside as `.conflict.ankiflow.json` rather than overwritten.
 
@@ -265,7 +257,7 @@ A mask's id is a ULID, not its array position, because it becomes part of the GU
 
 **Every stack is session-scoped.** This one used to persist to `.ankiflow/undo.json` and reload at launch; it no longer does, and `init` deletes any file an older build left behind. Undoing something from three days ago on a freshly opened app is a worse surprise than having nothing to undo, and one rule across all four stacks is worth more than a longer reach in one of them. Recovering from a deletion noticed later is not undo's job: lectures go to the system Trash, question files are readable JSON, and `OrphanRecovery` reunites a sidecar with its PDF.
 
-**The four stacks, and what routes between them.** `UndoLog` for cards; `PDFEditSession`'s own closure stacks for markup, which are pending until ⌘S; `NotesUndoLog` for topics and lecture questions; and `NSTextView`'s own for typing. `AppState.undo()` dispatches in that order of specificity: markup while the edit bar is up, then the focused text field, then whichever list ledger `lastListSurface` names. That last one is a variable rather than a focus test because clicking a rating chip or a checkbox does not move the first responder.
+**The four stacks, and what routes between them.** `UndoLog` for cards; `PDFEditSession`'s own closure stacks for markup, which are pending until ⌘S; `NotesUndoLog` for the lists in the notes file; and `NSTextView`'s own for typing. `AppState.undo()` dispatches in that order of specificity: markup while the edit bar is up, then the focused text field, then whichever list ledger `lastListSurface` names. That last one is a variable rather than a focus test because clicking a rating chip or a checkbox does not move the first responder.
 
 **`Library.swift`** — scans the folder tree, maps folders to deck names, owns `LibrarySettings`, performs renames, drag-moves and trashing so the question file travels with its PDF, and sweeps away empty question files. `contentsSignature()` hashes folder modification dates; `AppState` polls it every two seconds so changes made in Finder appear without a refresh.
 
@@ -292,10 +284,12 @@ It forwards `objectWillChange` from `LectureDocument`, `Library`, `TemplateStore
 **`PageRenderer.swift`** — renders pages to card images with deterministic filenames:
 
 ```
-af_<pdfSha8>_p0012_c<crop>_m<masks>_w1600v1.webp
+af_<pdfSha8>_p0012_c<crop>_m<masks>_clean_w1600v1.webp
 ```
 
 Every component earns its place. The PDF hash means an edited PDF produces new files; the crop and mask hashes mean two different renders of one slide cannot collide; width and render version mean a settings change actually produces new images instead of serving the cache. Deterministic names also give free deduplication when six questions cite one slide, and make re-export idempotent.
+
+**`clean`** is the export sheet's "leave out everything I've drawn on them", carried on the renderer rather than in `AppSettings` because it is a choice made for one export. It hides every annotation still visible on the page for the draw and skips the two passes that paint the app's own markup (`drawHighlights`, `drawTextBoxes`); masks are still painted, because a mask is the card's question rather than a mark on the slide. It is in the filename for the same reason the crop is — a clean render and a marked-up one of the same slide are two different pictures, and sharing a name would mean the cache serving whichever was written first, with no error anywhere. Only annotations that *were* visible are hidden, and they go back exactly as they were: the editor hides its own text boxes and highlights on purpose, and a highlight hidden in the user's file was hidden by whoever wrote it.
 
 **`PDFPane.swift`** — the viewer, two-way bound to the current page so ⌘↓/⌘↑ work while the cursor sits in a text field. `CropOverlayView` sits above it as a sibling and is invisible to the mouse unless ⌥ is held, which is why cropping needs no mode. It **never touches the `PDFDocument`** — PDFKit would happily draw the rectangle as an annotation, but the renderer reads the same document and the box would be baked into the exported image. It tracks drags in an event loop rather than relying on `mouseDragged`, which PDFKit swallows, and redraws on the scroll view's bounds notifications so overlays follow the page.
 

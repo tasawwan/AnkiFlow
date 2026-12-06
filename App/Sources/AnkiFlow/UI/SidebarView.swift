@@ -99,67 +99,78 @@ struct SidebarView: View {
     @State private var creating: NewFolder?
     /// The folder row currently under a drag.
     @State private var dropTarget: String?
-    /// The topic panel's share of the sidebar, draggable like the notes divider
-    /// on the other side of the window.
-    @State private var topicsHeight: CGFloat = 240
+    /// The notes editor's share of the sidebar, draggable. Taller than the
+    /// list of topics it replaced: this one is typed into, not just read.
+    @State private var notesHeight: CGFloat = 320
     /// Whether this view pushed the resize cursor, so the pushes and the pops
     /// stay in step. `onHover` can report the same state twice -- and during a
     /// drag the strip moves out from under the pointer -- so pushing without
     /// checking left the whole app wearing a resize cursor afterwards.
     @State private var dividerCursorPushed = false
     @State private var draggingDivider = false
-    @State private var topicsDragFrom: CGFloat?
+    @State private var notesDragFrom: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let library = state.library {
-                header(library)
-                Divider().overlay(palette.line)
-                ScrollViewReader { scroller in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(flatten(library.tree)) { row in
-                            if row.node.isFolder {
-                                folderRow(row.node, depth: row.depth)
-                            } else {
-                                lectureRow(row.node, depth: row.depth)
-                                    .id(row.node.id)
+                // The library's own right-click menu covers the tree and the
+                // empty strip under it, not the whole sidebar. The notes editor
+                // below is a text view with its own menu -- spelling, copy,
+                // substitutions -- and "New Folder" over a paragraph you are
+                // writing is nobody's intent.
+                VStack(alignment: .leading, spacing: 0) {
+                    header(library)
+                    Divider().overlay(palette.line)
+                    ScrollViewReader { scroller in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 1) {
+                            ForEach(flatten(library.tree)) { row in
+                                if row.node.isFolder {
+                                    folderRow(row.node, depth: row.depth)
+                                } else {
+                                    lectureRow(row.node, depth: row.depth)
+                                        .id(row.node.id)
+                                }
                             }
+                            // Right-clicking below the last row means the library
+                            // itself, the way empty space in a Finder window does.
+                            Color.clear
+                                .frame(maxWidth: .infinity, minHeight: 120)
+                                .contentShape(Rectangle())
+                                .contextMenu { rootMenu(library) }
+                                .onDrop(of: [.fileURL], isTargeted: Binding(
+                                    get: { dropTarget == "__root__" },
+                                    set: { dropTarget = $0 ? "__root__" : nil }
+                                )) { providers in
+                                    accept(providers, into: library.root)
+                                }
+                                .background(
+                                    dropTarget == "__root__"
+                                        ? palette.amber.opacity(0.12) : Color.clear
+                                )
                         }
-                        // Right-clicking below the last row means the library
-                        // itself, the way empty space in a Finder window does.
-                        Color.clear
-                            .frame(maxWidth: .infinity, minHeight: 120)
-                            .contentShape(Rectangle())
-                            .contextMenu { rootMenu(library) }
-                            .onDrop(of: [.fileURL], isTargeted: Binding(
-                                get: { dropTarget == "__root__" },
-                                set: { dropTarget = $0 ? "__root__" : nil }
-                            )) { providers in
-                                accept(providers, into: library.root)
+                        .padding(.vertical, 8)
+                    }
+                    .onChange(of: scrollTarget) { _, target in
+                        guard let target else { return }
+                        // After the rows the expansion added have been laid out --
+                        // scrolling to a row that does not exist yet does nothing.
+                        DispatchQueue.main.async {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                scroller.scrollTo(target, anchor: .center)
                             }
-                            .background(
-                                dropTarget == "__root__"
-                                    ? palette.amber.opacity(0.12) : Color.clear
-                            )
-                    }
-                    .padding(.vertical, 8)
-                }
-                .onChange(of: scrollTarget) { _, target in
-                    guard let target else { return }
-                    // After the rows the expansion added have been laid out --
-                    // scrolling to a row that does not exist yet does nothing.
-                    DispatchQueue.main.async {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            scroller.scrollTo(target, anchor: .center)
+                            scrollTarget = nil
                         }
-                        scrollTarget = nil
+                    }
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .contextMenu { rootMenu(library) }
+                if state.showNotes, let notes = state.notes {
+                    notesDivider
+                    NotesPane(notes: notes)
+                        .frame(height: notesHeight)
                 }
-                topicsDivider
-                TopicsPanel()
-                    .frame(height: topicsHeight)
             } else {
                 emptyState
                 Spacer(minLength: 0)
@@ -167,11 +178,6 @@ struct SidebarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.sidebar)
-        // On the whole panel, not just the header and the strip under the rows.
-        // A row's own menu is nested inside this one and still wins.
-        .contextMenu {
-            if let library = state.library { rootMenu(library) }
-        }
         .sheet(item: $renaming) { item in
             NameSheet(title: item.isFolder ? "Rename folder" : "Rename lecture",
                       note: item.isFolder
@@ -202,10 +208,10 @@ struct SidebarView: View {
         }
     }
 
-    /// The grab strip between the lecture tree and the topics. One pixel of
+    /// The grab strip between the lecture tree and the notes. One pixel of
     /// line with a taller invisible target over it, so it can be caught without
     /// the sidebar growing a visible gutter.
-    private var topicsDivider: some View {
+    private var notesDivider: some View {
         Rectangle()
             .fill(palette.line)
             .frame(height: 1)
@@ -234,20 +240,20 @@ struct SidebarView: View {
                                 // translation is measured from there, so
                                 // subtracting it from the live height each event
                                 // would compound and the panel would run away.
-                                if topicsDragFrom == nil {
-                                    topicsDragFrom = topicsHeight
+                                if notesDragFrom == nil {
+                                    notesDragFrom = notesHeight
                                     draggingDivider = true
                                     setDividerCursor(true)
                                 }
-                                let from = topicsDragFrom ?? topicsHeight
+                                let from = notesDragFrom ?? notesHeight
                                 let wanted = from - move.translation.height
                                 // Whole points. A fractional height makes the
                                 // list below it re-lay out onto half-pixels and
                                 // shimmer as you drag.
-                                topicsHeight = (min(560, max(120, wanted))).rounded()
+                                notesHeight = (min(720, max(160, wanted))).rounded()
                             }
                             .onEnded { _ in
-                                topicsDragFrom = nil
+                                notesDragFrom = nil
                                 draggingDivider = false
                             }
                     )
