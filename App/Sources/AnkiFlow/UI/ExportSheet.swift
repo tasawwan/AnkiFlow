@@ -138,9 +138,19 @@ struct ExportSheet: View {
             }
 
             if let errorMessage {
+                // Wrapped, not truncated. These messages are the whole reason
+                // the export failed and several of them are a sentence or two
+                // -- the one about closing Anki's editor says which window to
+                // close in its second half, which a single clipped line ate.
+                // Space above it as well: against the option it follows it
+                // read as that option's caption rather than as what went wrong.
                 Text(errorMessage)
                     .font(.callout)
                     .foregroundStyle(Theme.retired)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+                    .padding(.bottom, 2)
             }
 
             Divider()
@@ -790,14 +800,29 @@ struct ExportSheet: View {
                 }
                 let temporary = FileManager.default.temporaryDirectory
                     .appendingPathComponent("ankiflow-\(UUID().uuidString.prefix(8)).apkg")
+                // Which of our notes Anki already has, so unchanged ones can
+                // stay out of the package. If the question can't be answered,
+                // nil: everything goes, exactly as before.
+                let inAnki: Set<String>?
+                if let ids = try? await AnkiConnect.findNotesScoped(), !ids.isEmpty,
+                   let guids = try? await AnkiConnect.guids(of: ids) {
+                    inAnki = Set(guids)
+                } else {
+                    inAnki = nil
+                }
                 let exporter = AnkiExporter(
                     libraryRoot: library.root,
                     settings: library.settings,
                     templates: state.templates.templates,
-                    cleanSlides: cleanSlides
+                    cleanSlides: cleanSlides,
+                    alreadyInAnki: inAnki
                 )
                 let (result, updated) = try exporter.export(plans: plans, to: temporary)
-                try await AnkiConnect.importPackage(at: temporary)
+                // Nothing changed: no package to hand over. Moves, retired
+                // questions and media cleanup below still run.
+                if result.notesInPackage > 0 {
+                    try await AnkiConnect.importPackage(at: temporary)
+                }
                 try? FileManager.default.removeItem(at: temporary)
                 // Only write the export records back once Anki has actually
                 // taken the package: recording a successful export that never
@@ -891,6 +916,8 @@ struct ExportSheet: View {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
 
+        defer { FileHashIndex.save() }
+
         return urls.compactMap { url -> LecturePlan? in
             let sidecar = url.deletingPathExtension()
                 .appendingPathExtension(AnkiIdentity.sidecarExtension)
@@ -916,7 +943,11 @@ struct ExportSheet: View {
                 // media filenames, so the note counts as unchanged and the cache
                 // hands back the old picture. Silent, and exactly the case the
                 // fingerprint exists to catch.
-                sha = LectureDocument.sha256OfFile(at: url)
+                //
+                // Through the index, which re-hashes whenever the file's size
+                // or modification date has moved -- annotating always moves
+                // it -- and otherwise skips re-reading a PDF nobody touched.
+                sha = FileHashIndex.sha256(of: url)
             }
 
             let previousDeck: String?

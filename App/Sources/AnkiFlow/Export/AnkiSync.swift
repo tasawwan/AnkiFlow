@@ -33,6 +33,21 @@ struct SyncEdit: Identifiable {
     let textIsAppOwned: Bool
 }
 
+/// An edit that has already been taken from Anki.
+///
+/// The poll applies a card only Anki changed without asking, because there is
+/// nothing to decide about one. "Applied three edits" is not an answer to
+/// "which three", though, and a status line that fades is not a record -- so
+/// each one is kept, with the edit it was, for the sheet to show.
+///
+/// Its own id rather than the edit's: the same card can come back twice in a
+/// session, and two rows sharing a qid is two rows SwiftUI treats as one.
+struct SyncPulled: Identifiable {
+    let id = UUID()
+    let at: Date
+    let edit: SyncEdit
+}
+
 /// A question Anki no longer has.
 struct SyncDeletion: Identifiable {
     let id: String

@@ -49,6 +49,9 @@ struct ExportSummary {
     var newNotes: Int = 0
     var changedNotes: Int = 0
     var unchangedNotes: Int = 0
+    /// Notes actually written into the package. Lower than `totalNotes` when
+    /// unchanged notes Anki already had were left out.
+    var notesInPackage: Int = 0
     var mediaFiles: Int = 0
     /// Cloze questions left behind because their text has no {{cN::}} in it
     /// yet. Reported rather than silently dropped: the note would have imported

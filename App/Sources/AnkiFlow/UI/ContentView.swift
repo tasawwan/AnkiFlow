@@ -175,6 +175,64 @@ struct ContentView: View {
                 }
             }
         }
+        // Outside the document check on purpose: an edit that came back from
+        // Anki can belong to any lecture in the library, including ones you
+        // have never opened, so this cannot hang off the open one.
+        if state.unseenPulls > 0 || state.pendingSync != nil {
+            syncNotice
+        }
+    }
+
+    /// What arrived from Anki while you were working, and what is waiting.
+    ///
+    /// Sticky rather than a line in the message bar, because both halves of it
+    /// are things you would want to know about an hour later: cards changed
+    /// under you, and cards nobody can resolve but you.
+    private var syncNotice: some View {
+        let conflicts = state.pendingSync?.edits.count ?? 0
+        return HStack(spacing: 10) {
+            Image(systemName: conflicts > 0
+                  ? "exclamationmark.triangle.fill" : "arrow.triangle.2.circlepath")
+                .font(.system(size: 11))
+                .foregroundStyle(conflicts > 0 ? palette.amber : palette.dim)
+            Text(syncNoticeText)
+                .font(.system(size: 12))
+                .foregroundStyle(palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Show what changed") { state.showSyncSheet = true }
+            // No dismiss while something is waiting on you: a conflict is a
+            // decision only you can make, and waving it away leaves two
+            // versions of a card with nothing on screen to say so. The same
+            // rule the slide-numbers notice follows.
+            if conflicts == 0 {
+                Button("Dismiss") { state.markPullsSeen() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.dim)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background((conflicts > 0 ? palette.amber : Theme.changed).opacity(0.10))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(palette.line).frame(height: 1)
+        }
+    }
+
+    private var syncNoticeText: String {
+        let pulls = state.unseenPulls
+        let conflicts = state.pendingSync?.edits.count ?? 0
+        var parts: [String] = []
+        if pulls > 0 {
+            parts.append(pulls == 1 ? "One edit pulled back from Anki"
+                                    : "\(pulls) edits pulled back from Anki")
+        }
+        if conflicts > 0 {
+            parts.append(conflicts == 1 ? "one card changed in both places"
+                                        : "\(conflicts) cards changed in both places")
+        }
+        return parts.joined(separator: " · ")
     }
 
     /// One line under the toolbar for everything the app has to say about this

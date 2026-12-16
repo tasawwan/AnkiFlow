@@ -39,16 +39,21 @@ struct SyncSheet: View {
                      ? "Nothing was changed."
                      : "Applied \(applied) change\(applied == 1 ? "" : "s").")
                     .font(.callout)
-            } else if let plan, plan.isEmpty {
-                Text("Nothing to bring back — every card matches what's here.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
             } else if let plan {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
+                        if plan.isEmpty {
+                            Text(state.pulledBack.isEmpty
+                                 ? "Nothing to bring back — every card matches what's here."
+                                 : "Nothing waiting on you — everything below has already been applied.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if !plan.edits.isEmpty { edits(plan.edits) }
                         if !plan.deletions.isEmpty { deletions(plan.deletions) }
                         if !plan.guarded.isEmpty { guarded(plan.guarded) }
+                        if !state.pulledBack.isEmpty { pulled(state.pulledBack) }
                     }
                     .padding(.trailing, 6)
                 }
@@ -75,6 +80,40 @@ struct SyncSheet: View {
     }
 
     // MARK: - Sections
+
+    /// What came back on its own, after the fact.
+    ///
+    /// Read-only: these are applied already, and a row offering a choice that
+    /// has been made is a row that lies. The point is only to say what arrived
+    /// -- the thing a count in a fading status line never did.
+    @ViewBuilder
+    private func pulled(_ rows: [SyncPulled]) -> some View {
+        Text("Already pulled back")
+            .font(.callout.weight(.semibold))
+        Text("Cards you changed in Anki and not here. There was nothing to decide, so they were applied as they arrived — this is the list of what that was, for this session.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        ForEach(rows) { row in
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(row.edit.title).font(.callout.weight(.medium))
+                    Spacer(minLength: 8)
+                    Text(row.at, style: .time).font(.caption).foregroundStyle(.secondary)
+                    Text(row.edit.lecture).font(.caption).foregroundStyle(.secondary)
+                }
+                if let front = row.edit.front { comparison("Front", front.mine, front.theirs) }
+                if let back = row.edit.back { comparison("Back", back.mine, back.theirs) }
+                if let tags = row.edit.tags {
+                    comparison("Tags",
+                               tags.mine.sorted().joined(separator: ", "),
+                               tags.theirs.sorted().joined(separator: ", "))
+                }
+            }
+            .padding(10)
+            .background(Theme.slate.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
 
     @ViewBuilder
     private func edits(_ rows: [SyncEdit]) -> some View {
@@ -202,6 +241,8 @@ struct SyncSheet: View {
     private func load() async {
         loading = true
         defer { loading = false }
+        // Opening the sheet *is* looking at them.
+        state.markPullsSeen()
         do {
             let fetched = try await AnkiSync.fetchNotes()
             plan = AnkiSync.plan(lectures: state.lectureQuestionsForSync(),
@@ -231,7 +272,7 @@ struct SyncSheet: View {
         }
 
         let deletions = resolutions.filter(\.delete).count
-        applied = state.applySync(resolutions) + deletions
+        applied = state.applySync(resolutions).count + deletions
         // Whatever is left after this is no longer waiting on you.
         state.pendingSync = nil
     }

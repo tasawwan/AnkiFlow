@@ -85,6 +85,22 @@ enum AnkiConnect {
         }
     }
 
+    /// Whether Anki has a collection open, rather than sitting on the profile
+    /// picker with a dialog in the way.
+    ///
+    /// `version` cannot tell you this: the add-on answers it before any profile
+    /// is loaded, so "Anki is running" and "Anki can take an import" are two
+    /// different questions and only this one asks the second. `deckNames` needs
+    /// a collection, so it answers it; the result is thrown away.
+    static func hasCollection() async -> Bool {
+        do {
+            _ = try await call("deckNames", timeout: 5)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Finds and deletes notes by their AnkiFlow id.
     ///
     /// Safe to point at a live collection because the query is an exact match on
@@ -368,9 +384,37 @@ enum AnkiConnect {
         // file or directory" — which is exactly what we were getting. So try the
         // file where it already is, then staged in the media folder by absolute
         // path, then by the bare name the docs describe.
-        var lastError = ""
+        // Before any of it: the add-on answers on the port whether or not a
+        // profile is open, and `importPackage` returns a bare false when there
+        // is no collection to import into. Asking first turns three failed
+        // attempts and a guess into one sentence that names the thing to do.
+        guard await hasCollection() else {
+            throw Failure.refused("Anki is running but hasn't opened a collection — it's probably waiting on the profile picker, or a dialog is in the way. Pick your profile in Anki, close any open window, and export again.")
+        }
 
-        if try await attemptImport(path: url.path) { return }
+        var lastError = ""
+        // What Anki actually said, kept across the attempts.
+        //
+        // Every route used to end in one sentence about the media folder --
+        // the path that happened to be last, not the reason. A package Anki
+        // reads and rejects, and an add-on with no importPackage action at
+        // all, came out worded identically and both read as a missing file.
+        var refusal = ""
+        var answeredNo = false
+        func attempt(_ path: String) async throws -> Bool {
+            switch try await attemptImport(path: path) {
+            case .ok:
+                return true
+            case .refused(let why):
+                if !why.isEmpty { refusal = why }
+                return false
+            case .answeredNo:
+                answeredNo = true
+                return false
+            }
+        }
+
+        if try await attempt(url.path) { return }
 
         // Staging: copy into collection.media if Anki will say where that is.
         if let result = try? await call("getMediaDirPath"),
@@ -381,8 +425,8 @@ enum AnkiConnect {
             try? FileManager.default.removeItem(at: target)
             if (try? FileManager.default.copyItem(at: url, to: target)) != nil {
                 defer { try? FileManager.default.removeItem(at: target) }
-                if try await attemptImport(path: target.path) { return }
-                if try await attemptImport(path: name) { return }
+                if try await attempt(target.path) { return }
+                if try await attempt(name) { return }
                 lastError = "Anki could not read the package from its media folder."
             }
         } else {
@@ -396,24 +440,71 @@ enum AnkiConnect {
             ], timeout: 300)
             let actual = stored?.string.flatMap { $0.isEmpty ? nil : $0 } ?? name
             defer { Task { _ = try? await call("deleteMediaFile", params: ["filename": actual]) } }
-            if try await attemptImport(path: actual) { return }
+            if try await attempt(actual) { return }
             lastError = "Anki stored the package as \(actual) but could not import it."
         }
 
-        throw Failure.refused(lastError.isEmpty
-            ? "none of the import paths worked. Your AnkiConnect version may be older than importPackage."
-            : lastError)
+        throw Failure.refused(explain(refusal, answeredNo: answeredNo, context: lastError))
     }
 
-    /// True on success. A refusal is a "no" to try the next path with, not an
-    /// error to abandon the whole attempt for; anything else (Anki gone away)
-    /// still throws.
-    private static func attemptImport(path: String) async throws -> Bool {
+    private enum ImportAttempt {
+        case ok
+        /// Anki's own words.
+        case refused(String)
+        /// `false`, with no error and no explanation. A different fact from a
+        /// refusal with a reason, and it used to be reported as neither.
+        case answeredNo
+    }
+
+    /// A refusal is a "no" to try the next path with, not an error to abandon
+    /// the whole attempt for; anything else (Anki gone away) still throws.
+    /// What Anki said comes back with it -- that is the half worth reporting.
+    private static func attemptImport(path: String) async throws -> ImportAttempt {
         do {
             let result = try await call("importPackage", params: ["path": path], timeout: 300)
-            return result?.bool != false
-        } catch Failure.refused {
-            return false
+            if result?.bool == false { return .answeredNo }
+            return .ok
+        } catch Failure.refused(let message) {
+            return .refused(message)
         }
+    }
+
+    /// Anki's words, turned into something you can act on.
+    ///
+    /// The two cases worth recognising are both the add-on rather than the
+    /// package: one where it has no `importPackage` action at all, and one
+    /// where it has one that this version of Anki no longer supports. Both
+    /// come back as a Python error from inside the add-on, and the answer to
+    /// both is to update it -- which is not what "could not read the package"
+    /// leads anyone to do.
+    private static func explain(_ refusal: String, answeredNo: Bool,
+                                context: String) -> String {
+        let lowered = refusal.lowercased()
+        let update = "In Anki: Tools ▸ Add-ons ▸ AnkiConnect ▸ Check for Updates, then restart Anki."
+        if lowered.contains("unsupported action") || lowered.contains("no such action") {
+            return "the AnkiConnect add-on has no importPackage action, so it is older than the Anki you are running. \(update)"
+        }
+        if lowered.contains("attributeerror") || lowered.contains("importerror")
+            || lowered.contains("modulenotfound") || lowered.contains("ankipackageimporter")
+            || lowered.contains("has no attribute") {
+            return "the add-on failed inside Anki — \(refusal). That is the add-on being out of step with this version of Anki, not a problem with your cards. \(update)"
+        }
+        // Anki's own backend refuses any API write while a note editor holds
+        // a note -- the Browse window, or Add. Nothing is wrong with the
+        // package, and the words Anki uses for it ("close the affected
+        // editor") do not make it obvious which window it means.
+        if lowered.contains("close the affected editor") || lowered.contains("editor before this") {
+            return "Anki won't accept an import while one of its note editors is open. Close the Browse window — and the Add window if it's open — then export again. Your cards are fine; Anki just won't let anything write underneath an editor."
+        }
+        if !refusal.isEmpty { return "Anki said: \(refusal)" }
+        // Deliberately ahead of `context`, which names the last path tried.
+        // That sentence was what every failure used to come out as, and it
+        // sent everyone looking at the media folder for a problem that was
+        // never there -- the package checks out, the add-on simply said no.
+        if answeredNo {
+            return "the AnkiConnect add-on answered no and gave no reason, which it does when it has no collection to import into or when its importPackage is out of step with this version of Anki. \(update) If that doesn't do it, export a package and use File ▸ Import — same cards, every time."
+        }
+        if !context.isEmpty { return context }
+        return "none of the import routes worked, and Anki gave no reason. \(update)"
     }
 }

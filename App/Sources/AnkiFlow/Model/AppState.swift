@@ -156,6 +156,15 @@ final class AppState: ObservableObject {
     /// deletions. Drives the count on the menu item; the sheet re-reads from
     /// Anki rather than trusting this, which can be a minute stale.
     @Published var pendingSync: SyncPlan?
+    /// Edits the poll has taken from Anki this session, newest first.
+    ///
+    /// In memory only. This is a record of what arrived while you were
+    /// working, not a history of your collection -- the lecture files are
+    /// already the history.
+    @Published private(set) var pulledBack: [SyncPulled] = []
+    /// How many of those you have not looked at. Drives the notice bar, and is
+    /// cleared by opening the sync sheet or dismissing the notice.
+    @Published private(set) var unseenPulls = 0
     @Published var editingTemplate: Template?
     @Published var statusMessage: String?
 
@@ -2134,12 +2143,16 @@ final class AppState: ObservableObject {
     /// Anki's version once would leave the recorded ancestor pointing at the
     /// text nobody has any more, and every future sync would report the same
     /// row forever.
+    ///
+    /// Returns the qids that actually landed -- not a count, because the
+    /// caller has to say *which* cards came back, and a question whose lecture
+    /// file could not be read is one that did not.
     @discardableResult
-    func applySync(_ resolutions: [SyncResolution]) -> Int {
-        guard !resolutions.isEmpty else { return 0 }
+    func applySync(_ resolutions: [SyncResolution]) -> [String] {
+        guard !resolutions.isEmpty else { return [] }
         snapshot("those changes from Anki")
 
-        var applied = 0
+        var applied: [String] = []
         let byLecture = Dictionary(grouping: resolutions, by: \.url)
 
         for (url, rows) in byLecture {
@@ -2173,8 +2186,8 @@ final class AppState: ObservableObject {
         return applied
     }
 
-    private func apply(_ rows: [SyncResolution], to questions: inout [Question]) -> Int {
-        var applied = 0
+    private func apply(_ rows: [SyncResolution], to questions: inout [Question]) -> [String] {
+        var applied: [String] = []
         for row in rows where !row.delete {
             guard let index = questions.firstIndex(where: { $0.qid == row.qid }) else { continue }
             if let front = row.front { questions[index].front = front }
@@ -2185,10 +2198,28 @@ final class AppState: ObservableObject {
             // exclusive access to it.
             let merged = questions[index].textFingerprint
             questions[index].export?.textHash = merged
-            applied += 1
+            applied.append(row.qid)
         }
         return applied
     }
+
+    /// The most recent arrivals are kept; a session that ran all day does not
+    /// need its morning in a list nobody scrolls to.
+    private static let pulledBackLimit = 200
+
+    /// Files what the poll just took, and raises the notice.
+    private func notePulledBack(_ edits: [SyncEdit]) {
+        guard !edits.isEmpty else { return }
+        let now = Date()
+        pulledBack.insert(contentsOf: edits.map { SyncPulled(at: now, edit: $0) }, at: 0)
+        if pulledBack.count > Self.pulledBackLimit {
+            pulledBack.removeLast(pulledBack.count - Self.pulledBackLimit)
+        }
+        unseenPulls += edits.count
+    }
+
+    /// You have seen them. The list stays; the notice goes.
+    func markPullsSeen() { unseenPulls = 0 }
 
     /// Watches Anki for the rest of the window's life.
     ///
@@ -2232,17 +2263,16 @@ final class AppState: ObservableObject {
 
         let automatic = plan.edits.filter { $0.side == .ankiOnly }
         if !automatic.isEmpty {
-            let applied = applySync(automatic.map { row in
+            let landed = Set(applySync(automatic.map { row in
                 SyncResolution(url: row.url, qid: row.id,
                                front: row.textIsAppOwned ? nil : row.front?.theirs,
                                back: row.textIsAppOwned ? nil : row.back?.theirs,
                                tags: row.tags?.theirs)
-            })
-            if applied > 0 {
-                statusMessage = applied == 1
-                    ? "Pulled one edit back from Anki."
-                    : "Pulled \(applied) edits back from Anki."
-            }
+            }))
+            // Filed rather than announced in the message bar. That line fades,
+            // and a change to your own cards that you did not make here is not
+            // something to find out about only if you happened to be looking.
+            notePulledBack(automatic.filter { landed.contains($0.id) })
         }
 
         var remaining = plan

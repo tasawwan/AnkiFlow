@@ -48,6 +48,17 @@ struct AnkiExporter {
     /// Ticked on the export sheet: slide images without any of your markup.
     /// Nothing else about the export changes, including the note text.
     var cleanSlides: Bool = false
+    /// GUIDs of the AnkiFlow notes the live collection already holds, when the
+    /// export is going straight into a running Anki. An unchanged note whose
+    /// GUID is in here is left out of the package entirely: Anki would skip it
+    /// anyway (finding 2 above), so shipping it only cost its slide images, its
+    /// text extraction and Anki's time importing it. That was most of every
+    /// export once a library got big.
+    ///
+    /// Nil for a package saved to disk. That package may be opened somewhere
+    /// this app cannot see -- another computer, a fresh profile -- so it keeps
+    /// carrying every card.
+    var alreadyInAnki: Set<String>? = nil
 
     /// Returns the summary plus the lectures with their export records updated,
     /// so the caller can persist them.
@@ -143,6 +154,17 @@ struct AnkiExporter {
                 plan.questions[index] = question
                 // --------------------------------------------------------------
 
+                let guid = question.guid(variant: variant)
+
+                // Unchanged and already in Anki: nothing to send. Checked
+                // against the live collection, not just the export record, so
+                // a card deleted in Anki -- or a record written for a package
+                // that was never imported -- still goes out again.
+                if let alreadyInAnki, let previous, previous.contentHash == hash,
+                   alreadyInAnki.contains(guid) {
+                    continue
+                }
+
                 // Render every cited page, reusing the cache.
                 // Composition lives in one place so the preview shows exactly
                 // what gets exported -- see CardComposition.
@@ -164,7 +186,6 @@ struct AnkiExporter {
 
                 let rendered = renderText(question: question, template: template)
                 let sourceText = "\(plan.sourceLabel) · \(pagesLabel(question))"
-                let guid = question.guid(variant: variant)
 
                 let fields = [
                     rendered.front,
@@ -206,6 +227,7 @@ struct AnkiExporter {
                         .text("")
                     ]
                 )
+                summary.notesInPackage += 1
 
                 // Every kind but cloze is one note, one card, ord 0. A cloze
                 // note gets one card per distinct ordinal, and the card's `ord`
