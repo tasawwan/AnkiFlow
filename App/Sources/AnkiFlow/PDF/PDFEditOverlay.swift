@@ -1510,11 +1510,13 @@ final class PDFEditOverlayView: NSView, NSTextViewDelegate {
                 // The editor is sitting on top of this one with the live text in
                 // it; drawing the old words underneath shows through it.
                 if annotation === editingAnnotation { continue }
-                let rect = toView(annotation.bounds, page).insetBy(dx: 2, dy: 2)
-                if let fill = annotation.interiorColor {
-                    fill.setFill()
-                    rect.fill()
-                }
+                let zoom = max(pdfView.scaleFactor, 0.01)
+                let frame = toView(annotation.bounds, page)
+                PDFEditing.drawTextBoxCard(frame, fill: annotation.interiorColor,
+                                           scale: zoom)
+                // Two page points of padding, same as the renderer -- in view
+                // units here, so the words sit where they sit on the card.
+                let rect = frame.insetBy(dx: 2 * zoom, dy: 2 * zoom)
                 let attributed = PDFEditing.richText(for: annotation)
                     ?? NSAttributedString(string: text, attributes: [
                         .font: annotation.font ?? NSFont.systemFont(ofSize: 14),

@@ -1260,6 +1260,34 @@ enum PDFEditing {
         annotation.setValue(data, forAnnotationKey: richTextKey)
     }
 
+    /// The card PDFKit draws under a text box, drawn by us.
+    ///
+    /// Only the editor needs this. Everywhere else a FreeText still has its
+    /// `shouldDisplay` set and PDFKit draws it, card and all -- which is what
+    /// the preview and the exported slide show. The editor is the one place
+    /// that hides them so it can draw the text itself, and it was drawing the
+    /// words without the card underneath them. These are PDFKit's own colours,
+    /// sampled from a slide it rendered, so the two match.
+    static let textBoxFill = NSColor(srgbRed: 254.0 / 255, green: 249.0 / 255,
+                                     blue: 213.0 / 255, alpha: 1)
+    static let textBoxBorder = NSColor(srgbRed: 176.0 / 255, green: 137.0 / 255,
+                                       blue: 50.0 / 255, alpha: 1)
+
+    /// Paints the card under a text box.
+    ///
+    /// `scale` converts a page point into the units being drawn in -- the zoom
+    /// on screen, 1 in the renderer, which already works in page coordinates --
+    /// so the border is a point wide at any zoom and any render width.
+    static func drawTextBoxCard(_ rect: NSRect, fill: NSColor?, scale: CGFloat) {
+        (fill ?? textBoxFill).setFill()
+        rect.fill()
+        textBoxBorder.setStroke()
+        let line = max(scale, 0.5)
+        let path = NSBezierPath(rect: rect.insetBy(dx: line / 2, dy: line / 2))
+        path.lineWidth = line
+        path.stroke()
+    }
+
     /// The text boxes on a page, drawn into a context already in page
     /// coordinates.
     ///
